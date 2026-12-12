@@ -70,20 +70,60 @@ async function installApp() {
   }
   const ua = navigator.userAgent;
   const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const ipad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const android = /Android/.test(ua);
   const firefox = /Firefox|FxiOS/.test(ua);
   const samsung = /SamsungBrowser/.test(ua);
   const mac = /Macintosh/.test(ua) && !ios;
-  const safari = /Safari/.test(ua) && !/Chrome|CriOS|Edg|FxiOS|Firefox/.test(ua);
-  let steps;
-  if (ios) steps = `<ol><li>Trykk på <b>Del</b>-knappen <span class="kbd">⬆︎</span> nederst (eller øverst) i Safari.</li><li>Rull ned og velg <b>«Legg til på Hjem-skjerm»</b>.</li><li>Trykk <b>Legg til</b>.</li></ol><p class="small muted">På iPhone og iPad må dette gjøres i Safari. Bruker du Chrome, trykk på del-ikonet i adressefeltet og velg «Legg til på Hjem-skjerm».</p>`;
-  else if (samsung) steps = `<ol><li>Trykk på menyen <span class="kbd">≡</span> nederst.</li><li>Velg <b>«Legg til side på»</b> → <b>«Startskjerm»</b>.</li></ol>`;
-  else if (android && firefox) steps = `<ol><li>Trykk på menyen <span class="kbd">⋮</span>.</li><li>Velg <b>«Installer»</b> eller <b>«Legg til på startskjermen»</b>.</li></ol>`;
-  else if (android) steps = `<ol><li>Trykk på menyen <span class="kbd">⋮</span> øverst til høyre.</li><li>Velg <b>«Installer app»</b> eller <b>«Legg til på startskjermen»</b>.</li></ol>`;
-  else if (mac && safari) steps = `<ol><li>Velg <b>Arkiv</b> (File) i menylinjen.</li><li>Velg <b>«Legg til i Dock»</b>.</li></ol>`;
-  else if (firefox) steps = `<p>Firefox på PC kan ikke installere nettapper. Åpne siden i <b>Chrome</b> eller <b>Edge</b>, så dukker installeringen opp her.</p>`;
-  else steps = `<ol><li>Se etter installer-ikonet <span class="kbd">⊕</span> til høyre i adressefeltet,</li><li>eller åpne menyen <span class="kbd">⋮</span> og velg <b>«Installer Fjordheim»</b> / «Lagre og del» → «Installer side som app».</li></ol>`;
-  modal(`<h3>⬇ Installer Fjordheim</h3><p>Som app starter spillet fra hjemskjermen og virker helt uten internett.</p>${steps}<button class="primary" data-a="x">OK</button>`, (m, close) => (m.onclick = (e) => { if (e.target.closest('[data-a=x]')) close(); }));
+  const safari = /Safari/.test(ua) && !/Chrome|CriOS|Edg|EdgiOS|FxiOS|Firefox|OPiOS/.test(ua);
+  const inApp = /FBAN|FBAV|Instagram|Messenger|Snapchat|Line\/|TikTok|LinkedInApp/.test(ua);
+  const safariVer = +((ua.match(/Version\/(\d+)/) || [])[1] || 0);
+  const I = {
+    share: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 10H6v11h12V10h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+    more: '<svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>',
+    add: '<svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    dots: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>',
+  };
+  const step = (n, icon, html) => `<li class="istep"><span class="inum">${n}</span><span class="iicon">${icon}</span><span>${html}</span></li>`;
+  let steps, pointer = null; // pointer: 'bottom-right' | 'bottom-center' | 'top-right'
+  if (ios && inApp) {
+    steps = `<p>Du har åpnet spillet inne i en annen app. Installering må gjøres i <b>Safari</b>:</p><ol class="isteps">${step(1, I.more, 'Trykk på <b>•••</b> eller menyen i appen')}${step(2, '🧭', 'Velg <b>«Åpne i Safari»</b>')}${step(3, '⬇', 'Trykk «Installer som app» igjen der')}</ol><button data-a="copyurl">Kopier lenken</button>`;
+  } else if (ios && !safari) {
+    steps = `<ol class="isteps">${step(1, I.share, `Trykk på <b>Del</b>-ikonet ${ipad ? 'øverst til høyre' : 'i adressefeltet'}`)}${step(2, I.add, 'Velg <b>«Legg til på Hjem-skjerm»</b>')}${step(3, '✅', 'Trykk <b>«Legg til»</b>')}</ol><p class="small muted">Ser du ikke valget? Åpne siden i Safari i stedet.</p>`;
+    pointer = 'top-right';
+  } else if (ios && (safariVer >= 26 || !safariVer) && !ipad) {
+    steps = `<ol class="isteps">${step(1, I.more, 'Trykk på <b>•••</b> nederst til høyre')}${step(2, I.share, 'Trykk <b>«Del»</b>')}${step(3, I.add, 'Velg <b>«Legg til på Hjem-skjerm»</b> <span class="small muted">(rull ned eller trykk «Vis mer» hvis du ikke ser det)</span>')}${step(4, '✅', 'Trykk <b>«Legg til»</b>')}</ol>`;
+    pointer = 'bottom-right';
+  } else if (ios) {
+    steps = `<ol class="isteps">${step(1, I.share, `Trykk på <b>Del</b>-knappen ${ipad ? 'øverst til høyre' : 'nederst på midten'}`)}${step(2, I.add, 'Velg <b>«Legg til på Hjem-skjerm»</b> <span class="small muted">(rull ned hvis du ikke ser det)</span>')}${step(3, '✅', 'Trykk <b>«Legg til»</b>')}</ol>`;
+    pointer = ipad ? 'top-right' : 'bottom-center';
+  } else if (samsung) {
+    steps = `<ol class="isteps">${step(1, '≡', 'Trykk på menyen <b>≡</b> nederst til høyre')}${step(2, I.add, 'Velg <b>«Legg til side på»</b> → <b>«Startskjerm»</b>')}</ol>`;
+    pointer = 'bottom-right';
+  } else if (android) {
+    steps = `<ol class="isteps">${step(1, I.dots, `Trykk på menyen <b>⋮</b> ${firefox ? '' : 'øverst til høyre'}`)}${step(2, I.add, 'Velg <b>«Installer app»</b> eller <b>«Legg til på startskjermen»</b>')}${step(3, '✅', 'Bekreft med <b>«Installer»</b>')}</ol>`;
+    pointer = firefox ? null : 'top-right';
+  } else if (mac && safari) {
+    steps = `<ol class="isteps">${step(1, '📁', 'Velg <b>Arkiv</b> i menylinjen øverst')}${step(2, I.add, 'Velg <b>«Legg til i Dock»</b>')}${step(3, '✅', 'Trykk <b>«Legg til»</b>')}</ol>`;
+  } else if (firefox) {
+    steps = `<p>Firefox på PC kan ikke installere nettapper. Åpne siden i <b>Chrome</b>, <b>Edge</b> eller <b>Safari</b>, og trykk «Installer som app» der.</p><button data-a="copyurl">Kopier lenken</button>`;
+  } else {
+    steps = `<ol class="isteps">${step(1, '⊕', 'Klikk på installer-ikonet <b>⊕</b> til høyre i adressefeltet')}${step(2, '✅', 'Klikk <b>«Installer»</b>')}</ol><p class="small muted">Ser du ikke ikonet? Åpne menyen ⋮ → «Lagre og del» / «Apper» → «Installer Fjordheim».</p>`;
+  }
+  if (pointer) {
+    const pt = document.createElement('div');
+    pt.className = 'ipointer ' + pointer;
+    pt.innerHTML = pointer.startsWith('top') ? '⬆' : '⬇';
+    document.body.appendChild(pt);
+    setTimeout(() => pt.remove(), 15000);
+  }
+  modal(`<h3>⬇ Installer Fjordheim</h3><p>Som app starter spillet fra hjemskjermen og virker helt uten internett.</p>${steps}<button class="primary" data-a="x">OK</button>`, (m, close, wrap) => {
+    wrap.classList.add('iguide');
+    m.onclick = (e) => {
+      if (e.target.closest('[data-a=x]')) { close(); document.querySelector('.ipointer')?.remove(); }
+      if (e.target.closest('[data-a=copyurl]')) navigator.clipboard?.writeText(location.origin + location.pathname).then(() => toast('Lenken er kopiert.'));
+    };
+  });
 }
 
 function installButton(cls = 'big') {

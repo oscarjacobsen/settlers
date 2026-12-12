@@ -138,3 +138,16 @@ select.kind { margin-left: .3em; }
 
 .kbd { display: inline-block; border: 1px solid #5a7a94; border-radius: 5px; padding: 0 .35em; background: #0c1c29; }
 button.install { background: #2a6a3a; border-color: #3f8f52; }
+
+.isteps { list-style: none; padding: 0; margin: .8em 0; }
+.istep { display: flex; align-items: center; gap: .6em; padding: .55em .4em; border-bottom: 1px solid #2b4a62; font-size: 1.05em; }
+.inum { flex: none; width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--accent); color: #1a1405; font-weight: 800; display: grid; place-items: center; }
+.iicon { flex: none; width: 2.2em; height: 2.2em; border-radius: 8px; background: #f2f2f7; color: #0a84ff; display: grid; place-items: center; font-size: 1.1em; font-weight: 800; }
+.iicon .ico { width: 1.4em; height: 1.4em; }
+.modal-wrap.iguide { align-items: flex-start; }
+.ipointer { position: fixed; z-index: 200; font-size: 3em; color: #ffd84a; text-shadow: 0 0 10px #000; pointer-events: none; animation: bob 1s ease-in-out infinite; }
+.ipointer.bottom-right { bottom: 4px; right: 14px; }
+.ipointer.bottom-center { bottom: 4px; left: 50%; margin-left: -.35em; }
+.ipointer.top-right { top: 0; right: 14px; animation-name: bobup; }
+@keyframes bob { 50% { transform: translateY(10px); } }
+@keyframes bobup { 50% { transform: translateY(-10px); } }
