@@ -2,7 +2,7 @@
 
 Et originalt strategispill på sekskantbrett: samle ressurser langs fjorden, handle med de andre høvdingene og bygg stier, gårder og borger. Først til 10 ærespoeng vinner.
 
-**Spill her:** https://oscarjacobsen.github.io/settlers/
+**Spill her:** https://oscarjacobsen.no/settlers/
 
 ## Funksjoner
 - **Installerbar app (PWA)** som virker helt offline etter første besøk.
