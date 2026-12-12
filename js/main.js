@@ -984,7 +984,8 @@ function tradeHtml(s, v) {
     const label = ok ? '✔ Godtatt' : no ? '✖ Avslått' : '⏳ Venter på svar';
     let btns = '';
     if (proposer && ok) btns += `<button class="primary" data-confirm="${i}">Inngå avtale</button>`;
-    if (mine(i) && !(app.mode === 'local' && proposer && false)) {
+    // svarknappene for deg selv ligger over hånden; her vises bare status (andre lokale spillere svarer her)
+    if (mine(i) && i !== v && !ok && !no) {
       const canPay = Object.entries(t.get).every(([r, n]) => p.res[r] >= n);
       btns += `<button class="tiny ${ok ? 'on' : ''}" data-respond="${i}:1" ${canPay ? '' : 'disabled title="Du har ikke nok"'}>Godta</button><button class="tiny ${no ? 'on' : ''}" data-respond="${i}:0">Avslå</button>`;
     }

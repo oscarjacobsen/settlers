@@ -485,6 +485,11 @@ function step(s, a) {
         if (!has(pl.res, t.get)) return 'Du har ikke det som etterspørres.';
         t.ok.push(p);
       } else t.no.push(p);
+      // alle har avslått: budrunden avsluttes automatisk
+      if (t.no.length >= s.players.length - 1) {
+        log(s, `Ingen godtok tilbudet fra ${s.players[t.from].name}.`);
+        s.trade = null;
+      }
       return;
     }
     case 'confirm': {
