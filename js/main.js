@@ -741,6 +741,7 @@ function refresh() {
   renderBoard($('#board'), s, hl);
   if (newRoll && s.prod && s.prod.length) flyResources(s);
   $('#panel').innerHTML = panelHtml(s, v, act, myTurn, mode);
+  fitPanel();
   const lg = $('.log');
   if (lg) lg.scrollTop = lg.scrollHeight;
   lastLogLen = s.log.length;
@@ -803,6 +804,18 @@ function flyResources(s) {
   });
 }
 
+// Mobil: gi panelet akkurat nok høyde til at alt ned til «Avslutt tur» synes; resten av skjermen går til brettet
+function fitPanel() {
+  const game = $('.game'), panel = $('#panel'), end = $('[data-a=end]');
+  if (!game || !panel || !end) return;
+  if (innerWidth > 800) { game.style.gridTemplateRows = ''; return; }
+  const top = panel.getBoundingClientRect().top - panel.scrollTop;
+  const need = Math.ceil(end.getBoundingClientRect().bottom - top + 10);
+  const rows = `minmax(180px, 1fr) ${Math.min(need, Math.round(innerHeight * 0.72))}px`;
+  if (game.style.gridTemplateRows !== rows) game.style.gridTemplateRows = rows;
+}
+window.addEventListener('resize', () => fitPanel());
+
 function passDevice(pl) {
   modal(`<div class="pass"><h2 style="color:${pl.color === '#f0f0f0' ? '#ddd' : pl.color}">${esc(pl.name)}</h2><p>Din tur! Gi enheten videre.</p><button class="big primary" data-a="ok">Jeg er klar</button></div>`, (m, close, wrap) => {
     wrap.classList.add('opaque'); wrap.dataset.dismiss = 'no';
@@ -862,20 +875,21 @@ function panelHtml(s, v, act, myTurn, mode) {
     <div class="dicebar">
       ${s.phase === 'setup' && myTurn && s.opts.sea && s.setup.need === 'path' ? `<button data-a="toggleship">${app.build === 'ship' ? 'Bygg sti i stedet' : 'Bygg skip i stedet'}</button>` : ''}
       ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? 'Sti' : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
-    </div>${ev}${trade}
+    </div>${trade}
     <h4>${esc(me.name)} sin hånd ${app.mode === 'local' ? `<button class="tiny" data-a="hide">${app.hideHand ? 'Vis' : 'Skjul'}</button>` : ''}</h4>
     ${showHand ? `<div class="hand">${res}</div>` : '<div class="muted">Skjult</div>'}
+    <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">
+      <div class="dice2">${dieSvg(s.dice?.[0])}${dieSvg(s.dice?.[1])}</div>
+      <div class="dsum">${s.dice ? `<b>${s.dice[0] + s.dice[1]}</b>` : '<span class="muted small">Ikke kastet</span>'}</div>
+      ${myTurn && s.phase === 'roll' ? '<button class="primary rollbtn" data-a="roll">🎲 Trill</button>' : ''}
+    </div>
     <div class="actions">
       ${btn('path', 'Sti')}${s.opts.sea ? btn('ship', 'Skip') : ''}${btn('farm', 'Gård')}${btn('town', 'Borg')}
       <button data-a="buy" ${canAct && s.deck.length && Object.entries(E.COST.card).every(([r, n]) => me.res[r] >= n) ? '' : 'disabled'} title="${costTxt(E.COST.card)}">Sagakort<small>${Object.keys(E.COST.card).map((r) => RES_ICON[r]).join('')}</small></button>
       <button data-a="trade" ${canAct ? '' : 'disabled'}>Handel<small>🤝</small></button>
       <button data-a="end" class="primary" ${canAct ? '' : 'disabled'}>Avslutt tur</button>
     </div>
-    <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">
-      <div class="dice2">${dieSvg(s.dice?.[0])}${dieSvg(s.dice?.[1])}</div>
-      <div class="dsum">${s.dice ? `<b>${s.dice[0] + s.dice[1]}</b>` : '<span class="muted small">Ikke kastet</span>'}</div>
-      ${myTurn && s.phase === 'roll' ? '<button class="primary rollbtn" data-a="roll">🎲 Trill</button>' : ''}
-    </div>
+    ${ev}
     ${showHand ? `<h4>Sagakort</h4><div class="cards">${cardHtml}</div>` : ''}
     <div class="pieces small muted">Brikker igjen: ${me.left.path} stier, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} gårder, ${me.left.town} borger · Mål: ${s.opts.vp} poeng · Sagakort i bunken: ${s.deck.length}</div>
     <h4>Logg</h4><div class="log">${s.log.slice(-40).map((l) => `<div>${esc(l.m)}</div>`).join('')}</div>`;

@@ -174,3 +174,48 @@ button.install { background: #2a6a3a; border-color: #3f8f52; }
 .dicerow.rolling .die { animation: roll .7s ease-out; }
 .dicerow.rolling .die:nth-child(2) { animation-duration: .8s; }
 @keyframes roll { 0% { transform: rotate(-200deg) scale(.5) translateY(-20px); } 60% { transform: rotate(15deg) scale(1.1); } 100% { transform: none; } }
+
+/* kompakt panel: alt fra toppen til «Avslutt tur» skal synes uten å rulle */
+.panel { padding-top: .45em; }
+.players .pl { padding: .15em .4em; }
+.status { margin: .4em 0; padding: .4em .6em; min-height: 0; font-size: .95em; }
+.dicebar:empty { display: none; }
+.panel h4 { margin: .5em 0 .25em; }
+.res { padding: .15em 0; }
+.res span { font-size: 1.2em; }
+.res b { font-size: 1.1em; }
+.dicerow { margin: .4em 0; padding: .35em .5em; }
+.die { width: 50px; height: 50px; }
+.actions { margin-top: .35em; }
+@media (max-width: 800px) {
+  .game { grid-template-rows: minmax(200px, 1fr) auto; }
+  .boardwrap { min-height: 0; }
+  .panel { padding: .35em .5em 2em; }
+  .players .pl { font-size: .85em; padding: .1em .35em; }
+  .status { font-size: .88em; padding: .3em .5em; margin: .3em 0; }
+  .panel h4 { margin: .35em 0 .2em; font-size: .9em; }
+  .res small { display: none; }
+  .res span { font-size: 1.05em; }
+  .die { width: 40px; height: 40px; }
+  .dsum b { font-size: 1.5em; }
+  .dicerow { margin: .3em 0; padding: .25em .4em; }
+  .rollbtn { padding: .5em .9em; font-size: 1em; }
+  .actions button { padding: .3em .2em; font-size: .92em; }
+  .actions button small { font-size: .65em; }
+}
+@media (max-height: 560px) and (min-width: 801px) {
+  .players .pl { font-size: .82em; padding: .05em .35em; }
+  .status { font-size: .85em; padding: .25em .5em; margin: .25em 0; }
+  .panel h4 { margin: .3em 0 .15em; font-size: .88em; }
+  .res small { display: none; }
+  .die { width: 36px; height: 36px; }
+  .dsum b { font-size: 1.4em; }
+  .dicerow { margin: .25em 0; padding: .2em .4em; }
+  .actions button { padding: .25em .2em; font-size: .88em; }
+  .actions button small { display: none; }
+}
+.names .pname { gap: .3em; }
+.names .pname .dot { flex: none; }
+.names input { min-width: 0; }
+select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
+.page { overflow-x: hidden; }
