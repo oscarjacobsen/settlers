@@ -292,3 +292,9 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .swap span { text-align: center; }
 .swap small { display: block; font-size: .45em; color: var(--muted); }
 .swap b { color: #9fe0a8; }
+
+.res b.tnum { white-space: nowrap; font-size: .95em; }
+.res b.tnum i { font-style: normal; opacity: .75; margin: 0 .1em; font-size: .85em; }
+.res b.tnum em { font-style: normal; font-weight: 900; }
+.res b.tnum em.up { color: #5dff8a; }
+.res b.tnum em.down { color: #ff7a7a; }

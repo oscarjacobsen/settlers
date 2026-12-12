@@ -957,7 +957,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   const tr = s.trade;
   const tIn = tr ? (tr.from === v ? tr.get : tr.give) : {}, tOut = tr ? (tr.from === v ? tr.give : tr.get) : {};
   const res = RES.map((r) => { const g = gainOf(v, r); const ti = tIn[r] || 0, to = tOut[r] || 0;
-    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`; }).join('');
+    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
