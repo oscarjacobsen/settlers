@@ -695,22 +695,38 @@ function gameScreen() {
 
 // husk forrige ressurser for å vise «+N» og gul blink
 const gains = {}; // pid -> {res: {r: {n, until}}, total: {n, until}}
-let prevRes = null, prevGame = null;
+let prevRes = null, prevGame = null, prevSteal;
 function trackGains(s) {
   const now = Date.now();
+  // et tyveri er skjult: tyven vises bare med «+1 kort», ikke hvilken ressurs
+  const stole = s.lastSteal && s.lastSteal.id !== prevSteal ? s.lastSteal : null;
+  prevSteal = s.lastSteal?.id;
   if (prevRes && prevGame === s.players.map((p) => p.name).join()) {
     s.players.forEach((p, i) => {
-      const g = (gains[i] ||= { res: {}, total: null });
+      const g = (gains[i] ||= { res: {}, total: null, pub: {}, hidden: null });
+      g.pub ||= {};
       let tot = 0;
       for (const r of RES) {
-        const d = p.res[r] - (prevRes[i]?.[r] ?? p.res[r]);
+        let d = p.res[r] - (prevRes[i]?.[r] ?? p.res[r]);
         if (d > 0) { g.res[r] = { n: d, until: now + 2500 }; tot += d; }
+        if (stole && stole.to === i && stole.r === r && d > 0) { d -= 1; g.hidden = { n: 1, until: now + 4000 }; }
+        if (d > 0) g.pub[r] = { n: d, until: now + 4000 };
       }
       if (tot > 0) g.total = { n: tot, until: now + 2500 };
     });
   }
   prevRes = s.players.map((p) => ({ ...p.res }));
   prevGame = s.players.map((p) => p.name).join();
+}
+// åpent kjente ressurser vises kort ved navnet i spillerlisten («korn +1»)
+function pubGains(i) {
+  const g = gains[i];
+  if (!g) return '';
+  const now = Date.now();
+  const chips = RES.filter((r) => g.pub?.[r]?.until > now).map((r) => `<i class="pchip" style="animation-delay:-${4000 - (g.pub[r].until - now)}ms">${RES_ICON[r]} ${RES_NAME[r].toLowerCase()} +${g.pub[r].n}</i>`);
+  if (g.hidden?.until > now) chips.push(`<i class="pchip hid" style="animation-delay:-${4000 - (g.hidden.until - now)}ms">🂠 +1 kort</i>`);
+  if (chips.length && !refresh.pubT) refresh.pubT = setTimeout(() => { refresh.pubT = null; refresh(); }, 4100);
+  return chips.join('');
 }
 const gainDelay = (pid, r) => { const g = gains[pid] && (r ? gains[pid].res[r] : gains[pid].total); return g ? `style="animation-delay:-${Math.max(0, 2500 - (g.until - Date.now()))}ms"` : ''; };
 const gainOf = (pid, r) => { const g = gains[pid] && (r ? gains[pid].res[r] : gains[pid].total); return g && g.until > Date.now() ? g.n : 0; };
@@ -932,7 +948,7 @@ function panelHtml(s, v, act, myTurn, mode) {
     const nres = E.resCount(p.res);
     const ncards = p.cards.length + p.fresh.length;
     return `<div class="pl ${i === act ? 'active' : ''}"><span class="dot" style="background:${p.color}"></span>
-      <span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}${i === v && app.mode !== 'local' ? ' (deg)' : ''}</span>
+      <span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}${i === v && app.mode !== 'local' ? ' (deg)' : ''}${pubGains(i)}</span>
       <span class="st" title="Ærespoeng">⭐${pts}</span><span class="st ${gainOf(i) ? 'gainp' : ''}" title="Ressurskort">🂠${nres}${gainOf(i) ? ` <i class="plus2" ${gainDelay(i)}>+${gainOf(i)}</i>` : ''}</span><span class="st" title="Sagakort">📜${ncards}</span><span class="st" title="Skjoldmøyer">🛡${p.shields}</span>
       ${s.longest.p === i ? '<span class="badge" title="Lengste ferdsel">🛤</span>' : ''}${s.army.p === i ? '<span class="badge" title="Sterkeste skjoldborg">⚔</span>' : ''}</div>`;
   }).join('');

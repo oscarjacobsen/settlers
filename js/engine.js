@@ -524,7 +524,7 @@ function doSteal(s, p, victim) {
   if (r) {
     s.players[victim].res[r]--;
     s.players[p].res[r]++;
-    s.lastSteal = { from: victim, to: p, r };
+    s.lastSteal = { from: victim, to: p, r, id: (s.lastSteal?.id || 0) + 1 };
   }
   log(s, `${s.players[p].name} stjal et kort fra ${s.players[victim].name}.`);
   s.phase = s.after || 'main';
