@@ -159,3 +159,18 @@ button.install { background: #2a6a3a; border-color: #3f8f52; }
 .confirmbar .ok { background: #2fa84f; border-color: #4fc36a; color: #fff; }
 .confirmbar .no { background: #6a2a2a; border-color: #a04040; color: #fff; }
 .confirmbar span small { display: block; font-weight: 400; font-size: .75em; color: var(--muted); }
+
+.hex.hot polygon { animation: hotflash .65s ease-in-out 4; animation-delay: var(--hd, 0ms); }
+@keyframes hotflash { 0%, 100% { filter: none; stroke: #e8d9b0; } 50% { filter: brightness(1.45) drop-shadow(0 0 10px #ffd84a); stroke: #ffd84a; stroke-width: 7; } }
+.fly { position: fixed; left: 0; top: 0; z-index: 150; pointer-events: none; background: #fff6d6; color: #2a1e00; border: 3px solid #ffd84a; border-radius: 16px; padding: .15em .55em; font-size: 15px; white-space: nowrap; box-shadow: 0 3px 12px #000a; opacity: 0; }
+
+.confirmbar[hidden] { display: none; }
+.dicerow { display: flex; align-items: center; gap: .7em; margin-top: .5em; padding: .5em; background: #0f2638; border-radius: 10px; }
+.dice2 { display: flex; gap: .45em; }
+.die { width: 58px; height: 58px; filter: drop-shadow(0 3px 4px #0009); }
+.die.blank { opacity: .45; }
+.dsum b { font-size: 2em; color: var(--accent); }
+.rollbtn { margin-left: auto; font-size: 1.15em; padding: .65em 1.1em; }
+.dicerow.rolling .die { animation: roll .7s ease-out; }
+.dicerow.rolling .die:nth-child(2) { animation-duration: .8s; }
+@keyframes roll { 0% { transform: rotate(-200deg) scale(.5) translateY(-20px); } 60% { transform: rotate(15deg) scale(1.1); } 100% { transform: none; } }

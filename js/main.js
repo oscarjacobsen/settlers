@@ -656,6 +656,7 @@ const mine = (pid) => !(app.state && AI.isAi(app.state, pid)) && (app.mode === '
 // ================= Spillskjerm =================
 function gameScreen() {
   closeModals();
+  app.lastRollId = app.state.rollId || 0;
   $('#app').innerHTML = `<div class="game">
     <div class="boardwrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
       <button class="menubtn" data-a="menu" title="Meny">☰</button>
@@ -724,7 +725,21 @@ function refresh() {
     cb.hidden = !app.pending;
     cb.innerHTML = app.pending ? `<span>Plassere ${names[app.pending.kind]} her?<small>Trykk igjen eller ✔</small></span><button class="ok" data-c="ok" title="Lås plasseringen">✔</button><button class="no" data-c="no" title="Avbryt">✖</button>` : '';
   }
+  // terningkast: felt med tallet blinker gult, og ressurser flyr til spillerne
+  let newRoll = false;
+  if ((s.rollId || 0) !== app.lastRollId) {
+    newRoll = app.lastRollId !== undefined && !!s.dice;
+    app.lastRollId = s.rollId || 0;
+    if (newRoll) {
+      app.diceAnim = true;
+      setTimeout(() => { app.diceAnim = false; }, 700);
+      const sum = s.dice[0] + s.dice[1];
+      app.hot = { tiles: s.tiles.map((t, i) => (t.n === sum ? i : -1)).filter((i) => i >= 0), until: Date.now() + 2600 };
+    }
+  }
+  if (app.hot && app.hot.until > Date.now()) hl.hot = { tiles: app.hot.tiles, elapsed: 2600 - (app.hot.until - Date.now()) };
   renderBoard($('#board'), s, hl);
+  if (newRoll && s.prod && s.prod.length) flyResources(s);
   $('#panel').innerHTML = panelHtml(s, v, act, myTurn, mode);
   const lg = $('.log');
   if (lg) lg.scrollTop = lg.scrollHeight;
@@ -761,6 +776,33 @@ function scheduleAi() {
   }, d.wait || (fast ? 350 : 750));
 }
 
+function flyResources(s) {
+  const svg = $('#board');
+  s.prod.forEach((x, k) => {
+    const from = svg.querySelector(`[data-tile="${x.t}"] polygon`);
+    const to = svg.querySelector(`[data-tray="${x.p}"]`) || document.querySelectorAll('.players .pl')[x.p];
+    if (!from || !to) return;
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    const el = document.createElement('div');
+    el.className = 'fly';
+    el.style.borderColor = s.players[x.p].color;
+    el.innerHTML = `${RES_ICON[x.r]} <b>${RES_NAME[x.r].toLowerCase()} +${x.n}</b>`;
+    document.body.appendChild(el);
+    const sx = a.left + a.width / 2, sy = a.top + a.height / 2;
+    const ex = b.left + b.width / 2, ey = b.top + b.height / 2;
+    const mx = (sx + ex) / 2, my = Math.min(sy, ey) - 60;
+    const anim = el.animate([
+      { transform: `translate(${sx}px, ${sy}px) translate(-50%, -50%) scale(.4)`, opacity: 0 },
+      { transform: `translate(${sx}px, ${sy - 20}px) translate(-50%, -50%) scale(1.15)`, opacity: 1, offset: 0.2 },
+      { transform: `translate(${sx}px, ${sy - 20}px) translate(-50%, -50%) scale(1)`, opacity: 1, offset: 0.4 },
+      { transform: `translate(${mx}px, ${my}px) translate(-50%, -50%) scale(1)`, opacity: 1, offset: 0.7 },
+      { transform: `translate(${ex}px, ${ey}px) translate(-50%, -50%) scale(.6)`, opacity: 0 },
+    ], { duration: 2200, delay: 300 + k * 140, easing: 'ease-in-out', fill: 'both' });
+    anim.onfinish = () => el.remove();
+    setTimeout(() => el.remove(), 5000);
+  });
+}
+
 function passDevice(pl) {
   modal(`<div class="pass"><h2 style="color:${pl.color === '#f0f0f0' ? '#ddd' : pl.color}">${esc(pl.name)}</h2><p>Din tur! Gi enheten videre.</p><button class="big primary" data-a="ok">Jeg er klar</button></div>`, (m, close, wrap) => {
     wrap.classList.add('opaque'); wrap.dataset.dismiss = 'no';
@@ -781,7 +823,13 @@ function statusText(s, v, act, myTurn) {
   return myTurn ? `${an}: bygg, handle eller avslutt turen` : `${an} sin tur`;
 }
 
-const DIE = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+const PIPPOS = { 1: [[50, 50]], 2: [[28, 28], [72, 72]], 3: [[28, 28], [50, 50], [72, 72]], 4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+  5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]], 6: [[28, 26], [72, 26], [28, 50], [72, 50], [28, 74], [72, 74]] };
+function dieSvg(n) {
+  const pips = (PIPPOS[n] || []).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="${n === 1 ? '#b3261e' : '#222'}"/>`).join('');
+  return `<svg class="die ${n ? '' : 'blank'}" viewBox="0 0 100 100"><defs><linearGradient id="dg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf5"/><stop offset="1" stop-color="#e6dcc3"/></linearGradient></defs>
+    <rect x="4" y="4" width="92" height="92" rx="20" fill="url(#dg)" stroke="#8b6b3a" stroke-width="4"/>${pips || '<text x="50" y="66" text-anchor="middle" font-size="44" fill="#b9a983">?</text>'}</svg>`;
+}
 
 function panelHtml(s, v, act, myTurn, mode) {
   const me = s.players[v];
@@ -811,8 +859,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   return `
     <div class="players">${players}</div>
     <div class="status">${statusText(s, v, act, myTurn)}</div>
-    <div class="dicebar">${s.dice ? `<span class="dice">${DIE[s.dice[0]]}${DIE[s.dice[1]]}</span><b>${s.dice[0] + s.dice[1]}</b>` : '<span class="muted">Ikke kastet</span>'}
-      ${myTurn && s.phase === 'roll' ? '<button class="primary" data-a="roll">🎲 Kast terningene</button>' : ''}
+    <div class="dicebar">
       ${s.phase === 'setup' && myTurn && s.opts.sea && s.setup.need === 'path' ? `<button data-a="toggleship">${app.build === 'ship' ? 'Bygg sti i stedet' : 'Bygg skip i stedet'}</button>` : ''}
       ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? 'Sti' : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
     </div>${ev}${trade}
@@ -823,6 +870,11 @@ function panelHtml(s, v, act, myTurn, mode) {
       <button data-a="buy" ${canAct && s.deck.length && Object.entries(E.COST.card).every(([r, n]) => me.res[r] >= n) ? '' : 'disabled'} title="${costTxt(E.COST.card)}">Sagakort<small>${Object.keys(E.COST.card).map((r) => RES_ICON[r]).join('')}</small></button>
       <button data-a="trade" ${canAct ? '' : 'disabled'}>Handel<small>🤝</small></button>
       <button data-a="end" class="primary" ${canAct ? '' : 'disabled'}>Avslutt tur</button>
+    </div>
+    <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">
+      <div class="dice2">${dieSvg(s.dice?.[0])}${dieSvg(s.dice?.[1])}</div>
+      <div class="dsum">${s.dice ? `<b>${s.dice[0] + s.dice[1]}</b>` : '<span class="muted small">Ikke kastet</span>'}</div>
+      ${myTurn && s.phase === 'roll' ? '<button class="primary rollbtn" data-a="roll">🎲 Trill</button>' : ''}
     </div>
     ${showHand ? `<h4>Sagakort</h4><div class="cards">${cardHtml}</div>` : ''}
     <div class="pieces small muted">Brikker igjen: ${me.left.path} stier, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} gårder, ${me.left.town} borger · Mål: ${s.opts.vp} poeng · Sagakort i bunken: ${s.deck.length}</div>

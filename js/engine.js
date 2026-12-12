@@ -237,7 +237,12 @@ function produce(s, roll) {
     if (!r) return;
     for (const vi of g.hexVerts[ti]) {
       const b = s.buildings[vi];
-      if (b) got[b.p][r] += b.k === 'town' ? 2 : 1;
+      if (b) {
+        const n = b.k === 'town' ? 2 : 1;
+        got[b.p][r] += n;
+        const ex = s.prod.find((x) => x.t === ti && x.p === b.p);
+        if (ex) ex.n += n; else s.prod.push({ t: ti, p: b.p, r, n });
+      }
     }
   });
   got.forEach((res, p) => {
@@ -371,6 +376,8 @@ function step(s, a) {
       if (!isTurn || s.phase !== 'roll') return 'Du kan ikke kaste nå.';
       const d = a.dice && s.allowManualDice ? a.dice : [d6(), d6()];
       s.dice = d;
+      s.rollId = (s.rollId || 0) + 1;
+      s.prod = [];
       const sum = d[0] + d[1];
       log(s, `🎲 ${pl.name} kastet ${sum}.`);
       let ev = null;

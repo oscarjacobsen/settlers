@@ -69,7 +69,7 @@ function drawTrays(s, cx, cy, rx, ry, me) {
     let x = cx + rx * Math.cos(ang), y = cy + ry * Math.sin(ang);
     const c = p.color;
     const L = p.left;
-    const g = [`<g class="tray" transform="translate(${x.toFixed(0)} ${y.toFixed(0)})">`];
+    const g = [`<g class="tray" data-tray="${i}" transform="translate(${x.toFixed(0)} ${y.toFixed(0)})">`];
     const w = 230, h = s.opts.sea ? 120 : 98;
     const active = (s.phase === 'setup' ? s.setup.order[s.setup.step] : s.turn) === i;
     g.push(`<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="12" fill="rgba(8,24,36,.55)" stroke="${active ? '#ffd84a' : 'rgba(255,255,255,.15)'}" stroke-width="${active ? 3 : 1.5}"/>`);
@@ -131,8 +131,8 @@ export function renderBoard(svg, s, hl = {}) {
     const c = hexCenter(t.q, t.r, S);
     const pts = [0, 1, 2, 3, 4, 5].map((i) => hexCorner(c, i, S)).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
     const fill = t.t === 'sea' ? 'url(#gSea)' : t.t === 'fog' ? 'url(#pFog)' : FILL[t.t];
-    const cls = hl.tiles && hl.tiles.includes(ti) ? 'hex pick' : 'hex';
-    out.push(`<g class="${cls}" data-tile="${ti}"><polygon points="${pts}" fill="${fill}" stroke="${isLand(t.t) ? '#e8d9b0' : '#163d5a'}" stroke-width="${isLand(t.t) ? 3 : 1}"/>${motif(t.t, c.x, c.y)}`);
+    const cls = (hl.tiles && hl.tiles.includes(ti) ? 'hex pick' : 'hex') + (hl.hot && hl.hot.tiles.includes(ti) ? ' hot' : '');
+    out.push(`<g class="${cls}" data-tile="${ti}" ${hl.hot && hl.hot.tiles.includes(ti) ? `style="--hd:-${hl.hot.elapsed}ms"` : ''}><polygon points="${pts}" fill="${fill}" stroke="${isLand(t.t) ? '#e8d9b0' : '#163d5a'}" stroke-width="${isLand(t.t) ? 3 : 1}"/>${motif(t.t, c.x, c.y)}`);
     if (t.n) {
       const red = t.n === 6 || t.n === 8;
       out.push(`<circle cx="${c.x}" cy="${c.y + 18}" r="16" fill="#f4ead2" stroke="#5a4a2a" stroke-width="1.5"/><text x="${c.x}" y="${c.y + 24}" text-anchor="middle" font-size="17" font-weight="700" fill="${red ? '#b3261e' : '#222'}">${t.n}</text>`);
