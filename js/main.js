@@ -957,7 +957,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   const tr = s.trade;
   const tIn = tr ? (tr.from === v ? tr.get : tr.give) : {}, tOut = tr ? (tr.from === v ? tr.give : tr.get) : {};
   const res = RES.map((r) => { const g = gainOf(v, r); const ti = tIn[r] || 0, to = tOut[r] || 0;
-    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`; }).join('');
+    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
@@ -986,7 +986,7 @@ function panelHtml(s, v, act, myTurn, mode) {
     <h4>${esc(me.name)} sin hånd ${app.mode === 'local' ? `<button class="tiny" data-a="hide">${app.hideHand ? 'Vis' : 'Skjul'}</button>` : ''}</h4>
     ${showHand && !s.trade && s.declined && mine(s.declined.p) && app.declUntil > Date.now() ? '<div class="declined">✖ Handel avslått <small>Ingen godtok tilbudet ditt</small></div>' : ''}
     ${showHand ? handTradeBar(s, v) : ''}
-    ${showHand ? `<div class="hand">${res}</div>` : '<div class="muted">Skjult</div>'}
+    ${showHand ? `<div class="hand">${res}</div>${canAct ? '<div class="draghint">Tips: dra en ressurs over på en annen for å bytte med banken</div>' : ''}` : '<div class="muted">Skjult</div>'}
     <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">
       <div class="dice2">${dieSvg(s.dice?.[0])}${dieSvg(s.dice?.[1])}</div>
       <div class="dsum">${s.dice ? `<b>${s.dice[0] + s.dice[1]}</b>` : '<span class="muted small">Ikke kastet</span>'}</div>
@@ -1151,6 +1151,55 @@ function confirmPlacement(ok) {
   if (s.phase === 'main') app.build = null;
   dispatch({ type: 'build', pid: act, kind: p.kind, at: p.at });
 }
+
+// Dra en ressurs på hånden og slipp den på en annen = bankbytte (med bekreftelse)
+(function setupDragTrade() {
+  let drag = null;
+  const end = () => { drag?.ghost.remove(); document.querySelectorAll('.res.droptarget').forEach((x) => x.classList.remove('droptarget')); drag = null; };
+  document.addEventListener('pointerdown', (e) => {
+    const tile = e.target.closest('.hand .res[data-r]');
+    const s = app.state;
+    if (!tile || !s || s.phase !== 'main') return;
+    const pid = E.currentActor(s);
+    if (!mine(pid) || viewer() !== pid) return;
+    const r = tile.dataset.r;
+    const rate = E.bankRate(s, pid, r);
+    if (s.players[pid].res[r] < rate) { tile.classList.add('shake'); setTimeout(() => tile.classList.remove('shake'), 400); return toast(`Du trenger ${rate} ${RES_NAME[r].toLowerCase()} for å bytte med banken.`); }
+    const ghost = document.createElement('div');
+    ghost.className = 'dragghost';
+    ghost.innerHTML = `${rate}× ${RES_ICON[r]}`;
+    document.body.appendChild(ghost);
+    drag = { r, pid, rate, ghost, x0: e.clientX, y0: e.clientY, moved: false };
+    ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) drag.moved = true;
+    drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    drag.ghost.style.opacity = drag.moved ? 1 : 0;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.hand .res[data-r]');
+    document.querySelectorAll('.res.droptarget').forEach((x) => { if (x !== over) x.classList.remove('droptarget'); });
+    if (over && over.dataset.r !== drag.r) over.classList.add('droptarget');
+  });
+  document.addEventListener('pointerup', (e) => {
+    if (!drag) return;
+    const d = drag;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.hand .res[data-r]');
+    end();
+    if (!d.moved) return;
+    if (!over || over.dataset.r === d.r) return;
+    const to = over.dataset.r;
+    modal(`<h3>Bytte med banken?</h3><div class="swap"><span>${d.rate}× ${RES_ICON[d.r]}<small>${RES_NAME[d.r]}</small></span><b>➜</b><span>1 ${RES_ICON[to]}<small>${RES_NAME[to]}</small></span></div>
+      <div class="sc-btns"><button class="primary big" data-a="ok">✔ Bytt</button><button data-a="x">Avbryt</button></div>`, (m, close) => {
+      m.onclick = (ev) => {
+        if (ev.target.closest('[data-a=ok]')) { close(); dispatch({ type: 'bankTrade', pid: d.pid, give: d.r, get: to }); }
+        if (ev.target.closest('[data-a=x]')) close();
+      };
+    });
+  });
+  document.addEventListener('pointercancel', end);
+})();
 
 function onBoardClick(e) {
   if (e.defaultPrevented) return;
