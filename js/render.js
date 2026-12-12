@@ -131,7 +131,7 @@ export function renderBoard(svg, s, hl = {}) {
     const c = hexCenter(t.q, t.r, S);
     const pts = [0, 1, 2, 3, 4, 5].map((i) => hexCorner(c, i, S)).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
     const fill = t.t === 'sea' ? 'url(#gSea)' : t.t === 'fog' ? 'url(#pFog)' : FILL[t.t];
-    const cls = (hl.tiles && hl.tiles.includes(ti) ? 'hex pick' : 'hex') + (hl.hot && hl.hot.tiles.includes(ti) ? ' hot' : '');
+    const cls = (hl.tiles && hl.tiles.includes(ti) ? 'hex pick' : 'hex') + (hl.hot && hl.hot.tiles.includes(ti) ? (ti === s.troll ? ' hot blocked' : ' hot') : '');
     out.push(`<g class="${cls}" data-tile="${ti}" ${hl.hot && hl.hot.tiles.includes(ti) ? `style="--hd:-${hl.hot.elapsed}ms"` : ''}><polygon points="${pts}" fill="${fill}" stroke="${isLand(t.t) ? '#e8d9b0' : '#163d5a'}" stroke-width="${isLand(t.t) ? 3 : 1}"/>${motif(t.t, c.x, c.y)}`);
     if (t.n) {
       const red = t.n === 6 || t.n === 8;
