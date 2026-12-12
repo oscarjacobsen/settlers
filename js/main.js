@@ -962,10 +962,12 @@ function panelHtml(s, v, act, myTurn, mode) {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
   };
-  const cards = [...me.cards.map((c) => ({ c, fresh: false })), ...me.fresh.map((c) => ({ c, fresh: true }))];
+  // poengkort (Runestein) kan ikke spilles: vises grå og sist
+  const cards = [...me.cards.map((c) => ({ c, fresh: false })), ...me.fresh.map((c) => ({ c, fresh: true }))]
+    .sort((a, b) => (a.c === 'rune') - (b.c === 'rune'));
   const cardHtml = cards.length ? cards.map(({ c, fresh }) => {
     const playable = myTurn && !fresh && !s.played && c !== 'rune' && (s.phase === 'main' || (s.phase === 'roll' && c === 'shield'));
-    return `<button class="card ${playable ? 'playable' : ''}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="Trykk for å se kortet">${CARD_ICON[c]} ${E.CARDS[c].name}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
+    return `<button class="card ${playable ? 'playable' : ''} ${c === 'rune' ? 'vp' : ''}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="Trykk for å se kortet">${CARD_ICON[c]} ${E.CARDS[c].name}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
   }).join('') : '<span class="muted small">Ingen sagakort</span>';
   const ev = s.event ? `<div class="event"><b>📜 ${E.EVENTS[s.event].name}</b> ${E.EVENTS[s.event].text}</div>` : '';
   const trade = tradeHtml(s, v);

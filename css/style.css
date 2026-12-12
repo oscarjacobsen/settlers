@@ -261,3 +261,4 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .pchip { display: inline-block; margin-left: .35em; font-style: normal; font-weight: 700; font-size: .78em; background: #ffd84a; color: #2a1e00; border-radius: 10px; padding: 0 .45em; white-space: nowrap; animation: chip 4s ease-out forwards; }
 .pchip.hid { background: #8fa3b8; color: #102030; }
 @keyframes chip { 0% { opacity: 0; transform: translateX(-6px); } 8% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
+.card.vp { background: #3a3f44; border-color: #5c6369; color: #b9c0c6; filter: grayscale(1); }
