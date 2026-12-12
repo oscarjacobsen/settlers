@@ -254,3 +254,5 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .sc-why { text-align: center; }
 .sc-btns { display: flex; gap: .4em; justify-content: center; align-items: center; }
 .sc-btns .big { width: auto; flex: 1; margin: 0; }
+.offline { background: #4a1f1f; border: 1px solid #a04040; border-radius: 8px; padding: .3em .5em; margin: .3em 0; font-size: .85em; }
+.lanstatus { font-weight: 600; }

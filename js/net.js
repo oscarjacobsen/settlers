@@ -20,8 +20,8 @@ function wrapPeerJs(dc) {
 function wrapChannel(ch, pc) {
   const h = { msg: () => {}, close: () => {} };
   ch.onmessage = (e) => { try { h.msg(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
-  ch.onclose = () => h.close();
-  pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) h.close(); };
+  ch.onclose = () => { console.log('[net] kanal lukket', pc.connectionState, pc.iceConnectionState); h.close(); };
+  pc.onconnectionstatechange = () => { console.log('[net] tilstand', pc.connectionState); if (['failed', 'closed'].includes(pc.connectionState)) h.close(); };
   return {
     send: (o) => { if (ch.readyState === 'open') ch.send(JSON.stringify(o)); },
     onMessage: (f) => (h.msg = f),
@@ -31,32 +31,62 @@ function wrapChannel(ch, pc) {
   };
 }
 
+// Korte romkoder: 3 siffer (100–999). Navnet på signalserveren får et eget prefiks, så de ikke kolliderer med andre apper.
 export function randomCode() {
-  const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 5 }, () => a[Math.floor(Math.random() * a.length)]).join('');
+  return String(100 + Math.floor(Math.random() * 900));
 }
 
 // ---------- PeerJS ----------
-export function hostOnline(code, onConn) {
-  return new Promise((resolve, reject) => {
-    if (!window.Peer) return reject(new Error('Nettverksbiblioteket mangler.'));
-    const peer = new window.Peer(PREFIX + code, { debug: 1 });
-    peer.on('open', () => resolve(peer));
-    peer.on('connection', (dc) => dc.on('open', () => onConn(wrapPeerJs(dc))));
-    peer.on('error', (e) => reject(e));
-    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignorer */ } });
-  });
+// Vertsrom som holder seg åpent: kobler til signalserveren igjen hvis forbindelsen brytes
+// (f.eks. når mobilen legger nettleseren i bakgrunnen), og prøver på nytt hvis romkoden er opptatt.
+export function openRoom(code, onConn, onState = () => {}) {
+  let peer = null, dead = false, timer = null, opened = false;
+  const retry = (ms) => { clearTimeout(timer); if (!dead) timer = setTimeout(create, ms); };
+  function create() {
+    if (dead) return;
+    if (!window.Peer) { onState('error', new Error('Nettverksbiblioteket mangler.')); return; }
+    try { peer?.destroy(); } catch (e) { /* */ }
+    const p = new window.Peer(PREFIX + code, { debug: 1 });
+    peer = p;
+    p.on('open', () => { if (p !== peer) return; opened = true; onState('open'); });
+    p.on('connection', (dc) => dc.on('open', () => onConn(wrapPeerJs(dc))));
+    p.on('disconnected', () => {
+      if (p !== peer || dead) return;
+      onState('retrying');
+      setTimeout(() => { if (p === peer && !dead && p.disconnected && !p.destroyed) { try { p.reconnect(); } catch (e) { retry(1000); } } }, 1000);
+    });
+    p.on('error', (e) => {
+      if (p !== peer || dead) return;
+      if (e.type === 'peer-unavailable') return; // gjelder en enkelt gjest, ikke rommet
+      onState(opened ? 'retrying' : 'connecting', e);
+      retry(e.type === 'unavailable-id' ? 3000 : 2000);
+    });
+    p.on('close', () => { if (p === peer && !dead) retry(2000); });
+  }
+  create();
+  return {
+    destroy() { dead = true; clearTimeout(timer); try { peer?.destroy(); } catch (e) { /* */ } },
+    ensure() { if (!dead && (!peer || peer.destroyed)) create(); else if (peer && peer.disconnected) { try { peer.reconnect(); } catch (e) { create(); } } },
+    get open() { return !!peer && peer.open; },
+  };
 }
 
 export function joinOnline(code) {
   return new Promise((resolve, reject) => {
     if (!window.Peer) return reject(new Error('Nettverksbiblioteket mangler.'));
     const peer = new window.Peer({ debug: 1 });
-    const t = setTimeout(() => reject(new Error('Fant ikke spillet. Sjekk koden og nettforbindelsen.')), 20000);
-    peer.on('error', (e) => { clearTimeout(t); reject(e.type === 'peer-unavailable' ? new Error('Fant ikke noe spill med den koden.') : e); });
+    const fail = (err) => { clearTimeout(t); try { peer.destroy(); } catch (e) { /* */ } reject(err); };
+    const t = setTimeout(() => fail(new Error('Fant ikke spillet. Sjekk koden og nettforbindelsen.')), 15000);
+    peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? new Error('Fant ikke spillet (verten er kanskje ikke tilkoblet ennå).') : e));
     peer.on('open', () => {
       const dc = peer.connect(PREFIX + code.toUpperCase().trim(), { reliable: true });
-      dc.on('open', () => { clearTimeout(t); resolve(wrapPeerJs(dc)); });
+      dc.on('open', () => {
+        clearTimeout(t);
+        const c = wrapPeerJs(dc);
+        const close = c.close;
+        c.close = () => { close(); try { peer.destroy(); } catch (e) { /* */ } };
+        resolve(c);
+      });
     });
   });
 }
@@ -94,11 +124,14 @@ function gathered(pc) {
   });
 }
 
-const RTC_CFG = { iceServers: [] }; // kun lokalt nett
+// Lokalt nett: uten internett brukes bare lokale adresser. Har enheten internett, hjelper en STUN-server
+// med å finne en adresse som virker også når ruteren blokkerer lokale navn (mDNS).
+const rtcCfg = () => ({ iceServers: navigator.onLine ? [{ urls: 'stun:stun.l.google.com:19302' }] : [] });
 
 export async function manualHostOffer() {
-  const pc = new RTCPeerConnection(RTC_CFG);
+  const pc = new RTCPeerConnection(rtcCfg());
   const ch = pc.createDataChannel('game', { ordered: true });
+  pc.addEventListener('iceconnectionstatechange', () => console.log('[net] vert ice', pc.iceConnectionState));
   await pc.setLocalDescription(await pc.createOffer());
   await gathered(pc);
   const code = await pack({ t: 'o', s: pc.localDescription.sdp });
@@ -108,9 +141,16 @@ export async function manualHostOffer() {
     async complete(answer) {
       const a = await unpack(answer);
       if (a.t !== 'a') throw new Error('Dette er ikke en svarkode.');
+      // svaret kan bare brukes én gang per invitasjon (f.eks. hvis QR ble skannet og «Bruk koden» trykket etterpå)
+      if (pc.signalingState === 'stable' && pc.remoteDescription) {
+        if (pc.remoteDescription.sdp === a.s) return opened;
+        throw new Error('Denne invitasjonen er allerede brukt. Trykk «Avbryt» og «Legg til spiller» på nytt.');
+      }
+      if (pc.signalingState !== 'have-local-offer') throw new Error('Invitasjonen er utløpt. Lag en ny med «Legg til spiller».');
       await pc.setRemoteDescription({ type: 'answer', sdp: a.s });
       return opened;
     },
+    get state() { return pc.connectionState; },
     cancel: () => pc.close(),
   };
 }
@@ -118,7 +158,8 @@ export async function manualHostOffer() {
 export async function manualGuestAnswer(offer) {
   const o = await unpack(offer);
   if (o.t !== 'o') throw new Error('Dette er ikke en invitasjonskode.');
-  const pc = new RTCPeerConnection(RTC_CFG);
+  const pc = new RTCPeerConnection(rtcCfg());
+  pc.addEventListener('iceconnectionstatechange', () => console.log('[net] gjest ice', pc.iceConnectionState));
   const opened = new Promise((res) => (pc.ondatachannel = (e) => {
     const ch = e.channel;
     if (ch.readyState === 'open') res(wrapChannel(ch, pc));

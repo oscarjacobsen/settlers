@@ -16,7 +16,7 @@ const readJson = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); r
 const CID = localStorage.getItem('fjordheim-cid') || Math.random().toString(36).slice(2);
 localStorage.setItem('fjordheim-cid', CID);
 
-const app = {
+const app = window.__fjApp = {
   mode: null, // 'local' | 'host' | 'client'
   state: null,
   me: null, // pid for nettspill
@@ -140,6 +140,7 @@ function home() {
     <div class="logo">${logoSvg()}<h1>Fjordheim</h1><p class="tag">Samle, handle og bygg ditt rike langs fjorden</p></div>
     <div class="menu">
       ${rejoin ? `<button class="big primary" data-a="rejoin">🔄 Koble til igjen (rom ${esc(rejoin.code)})</button>` : ''}
+      ${rejoin || hosted ? '<button class="tiny" data-a="forget">Glem nettspillet</button>' : ''}
       ${hosted ? `<button class="big primary" data-a="rehost">🔄 Fortsett som vert (${hosted.kind === 'online' ? 'rom ' + esc(hosted.code) : 'lokalt nett'})</button>` : ''}
       ${saved ? '<button class="big primary" data-a="resume">▶ Fortsett spillet på denne enheten</button>' : ''}
       ${installButton('big install')}
@@ -157,6 +158,7 @@ function home() {
     if (a === 'resume') resume();
     if (a === 'rejoin') rejoinGame(rejoin.code);
     if (a === 'rehost') rehost(hosted);
+    if (a === 'forget') { if (window.confirm('Glemme dette nettspillet?')) { localStorage.removeItem(JOINED); localStorage.removeItem(HOSTED); home(); } }
     if (a === 'local') localSetup();
     if (a === 'host') hostLobby('online');
     if (a === 'lan') lanChoice();
@@ -279,16 +281,27 @@ function hostLobby(kind) {
   app.mode = 'host';
   app.me = 0;
   app.lobby = { kind, code: N.randomCode(), opts: {}, ai: [], status: kind === 'online' ? 'Kobler til…' : '' };
+  startPing(); // hold forbindelsen til gjestene i live også i venterommet
   drawLobby();
   if (kind === 'online') {
-    N.hostOnline(app.lobby.code, onGuest).then((peer) => {
-      app.peer = peer;
-      app.lobby.status = 'Klar. Del koden med de andre.';
+    const open = () => { app.peer = N.openRoom(app.lobby.code, onGuest, onRoomState); };
+    let ready = false;
+    const onRoomState = (st, e) => {
+      if (!app.lobby) return;
+      if (st === 'open') ready = true;
+      // koden er i bruk av et annet spill: velg en ny før noen har fått den
+      if (!ready && e?.type === 'unavailable-id' && !app.conns.length) {
+        app.peer.destroy();
+        app.lobby.code = N.randomCode();
+        open();
+        drawLobby();
+        return;
+      }
+      app.lobby.status = st === 'open' ? 'Klar. Del koden med de andre.'
+        : st === 'error' ? 'Feil: ' + (e?.message || '') : 'Kobler til signalserveren… ' + (e ? `(${e.type || e.message})` : '') + (navigator.onLine ? '' : ' Du er offline: bruk «Lokalt nett uten internett».');
       drawLobby();
-    }).catch((e) => {
-      app.lobby.status = 'Kunne ikke koble til signalserveren: ' + (e.message || e.type) + '. Du kan bruke «Lokalt nett uten internett» i stedet.';
-      drawLobby();
-    });
+    };
+    open();
   }
 }
 
@@ -371,6 +384,7 @@ function hostReceive(entry, m) {
       entry.merged = old;
       old.conn.onMessage((mm) => hostReceive(old, mm));
       saveHost();
+      setTimeout(refresh, 0);
       old.conn.send({ t: 'welcome', pid: old.pid });
       old.conn.send({ t: 'state', s: app.state });
       toast(`${old.name} er tilbake.`);
@@ -432,18 +446,12 @@ async function rehost(h) {
   gameScreen();
   startPing();
   if (h.kind !== 'online') { toast('Spillet er gjenopprettet. Koble til spillerne på nytt via menyen (☰).', 6000); return; }
-  let tries = 0;
-  const attempt = async () => {
-    try {
-      app.peer = await N.hostOnline(h.code, onGuest);
-      toast(`Rom ${h.code} er åpent igjen. Spillerne kobles til automatisk.`, 5000);
-    } catch (e) {
-      // romkoden kan være opptatt i noen sekunder etter at siden ble lastet på nytt
-      if (++tries < 30 && app.mode === 'host') { app.retryT = setTimeout(attempt, 3000); if (tries === 1) toast('Åpner rommet igjen…', 4000); }
-      else toast('Klarte ikke å åpne rommet igjen: ' + (e.message || e.type), 6000);
-    }
-  };
-  attempt();
+  toast('Åpner rommet igjen…', 3000);
+  let announced = false;
+  // romkoden kan være opptatt i noen sekunder etter at siden ble lukket; rommet prøver selv igjen til det lykkes
+  app.peer = N.openRoom(h.code, onGuest, (st) => {
+    if (st === 'open' && !announced) { announced = true; toast(`Rom ${h.code} er åpent igjen. Spillerne kobles til automatisk.`, 5000); }
+  });
 }
 
 function broadcast() {
@@ -498,14 +506,23 @@ async function lanHostAdd() {
   if (app.lobby) app.lobby.pending = pending;
   modal(`<h3>Legg til spiller</h3><p>1. La gjesten skanne denne invitasjonen:</p>${codeBox(pending.code)}
     <p>2. Skann eller lim inn svarkoden fra gjesten:</p>${readerBox()}<button data-a="close">Avbryt</button>`, (m, close) => {
+    let busy = false, usedCode = null;
     const stopCam = wireReader(m, async (code) => {
+      code = (code || '').trim();
+      if (!code) return toast('Skann eller lim inn svarkoden først.');
+      if (busy || code === usedCode) return; // samme svar to ganger (skann + knapp) skal ikke brukes på nytt
+      busy = true;
+      const st = $('.lanstatus', m) || m.appendChild(Object.assign(document.createElement('p'), { className: 'lanstatus muted' }));
+      st.textContent = 'Kobler til…';
       try {
-        const conn = await withTimeout(pending.complete(code), 15000, 'Fikk ikke kontakt. Er dere på samme nettverk?');
+        const conn = await withTimeout(pending.complete(code), 25000, 'Fikk ikke kontakt. Sjekk at begge er på samme Wi-Fi (gjestenett eller «AP-isolasjon» kan blokkere). Har dere internett, bruk «Nettspill» i stedet.');
+        usedCode = code;
         if (app.lobby) app.lobby.pending = null;
         stopCam(); close();
         onGuest(conn);
         toast('Spiller koblet til!');
-      } catch (err) { toast(err.message || String(err)); }
+      } catch (err) { st.textContent = err.message || String(err); toast(err.message || String(err), 6000); }
+      busy = false;
     });
     m.addEventListener('click', (e) => { if (e.target.closest('[data-a=close]')) { stopCam(); pending.cancel(); close(); } });
   });
@@ -521,14 +538,18 @@ function lanGuest() {
     <label>Ditt navn: <input name="myname" value="${esc(myName())}" maxlength="16"></label>
     <p>1. Skann invitasjonen på vertens skjerm:</p>${readerBox()}<div id="answer"></div></div>`);
   $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) home(); };
-  wireReader($('#app'), async (code) => {
+  let lastOffer = null;
+  wireReader($('#app .page'), async (code) => { // lyttere på .page forsvinner med skjermen (unngår doble svar)
+    code = (code || '').trim();
+    if (!code || code === lastOffer) return; // samme invitasjon to ganger ville laget et nytt svar som ikke passer
+    lastOffer = code;
     try {
       const { code: ans, opened } = await N.manualGuestAnswer(code);
       $('#answer').innerHTML = `<p>2. Vis denne svarkoden til verten:</p>${codeBox(ans)}<p class="muted">Venter på verten…</p>`;
       const conn = await opened;
       app.code = null;
       connectedToHost(conn);
-    } catch (err) { toast(err.message || 'Ugyldig kode.'); }
+    } catch (err) { lastOffer = null; toast(err.message || 'Ugyldig kode.'); }
   });
 }
 
@@ -537,14 +558,14 @@ function joinScreen(code = '') {
   leaveNet();
   screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Bli med i nettspill</h2>
     <label>Ditt navn: <input name="myname" value="${esc(myName())}" maxlength="16"></label>
-    <label>Romkode: <input name="code" value="${esc(code)}" maxlength="5" autocapitalize="characters" class="codeinput"></label>
+    <label>Romkode: <input name="code" value="${esc(code)}" maxlength="5" inputmode="numeric" autocomplete="off" placeholder="123" class="codeinput"></label>
     <button class="big primary" data-a="go">Koble til</button><p class="muted" id="st"></p></div>`);
   $('#app').onclick = async (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'back') home();
     if (a === 'go') {
       const c = $('[name=code]').value.trim().toUpperCase();
-      if (c.length < 4) return toast('Skriv inn romkoden.');
+      if (c.length < 3) return toast('Skriv inn romkoden (3 siffer).');
       $('#st').textContent = 'Kobler til…';
       try { app.code = c; connectedToHost(await N.joinOnline(c)); }
       catch (err) { $('#st').textContent = err.message || String(err); }
@@ -929,6 +950,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   const showHand = !(app.mode === 'local' && app.hideHand);
   return `
     <div class="players">${players}</div>
+    ${app.mode === 'host' && app.conns.some((c) => !c.conn) ? `<div class="offline">🔴 Frakoblet: ${app.conns.filter((c) => !c.conn).map((c) => esc(c.name)).join(', ')}${app.hostKind === 'lan' ? ' <button class="tiny" data-a="addlan">Koble til (QR)</button>' : ' – kobler til igjen automatisk når de åpner spillet'}</div>` : ''}
     <div class="status">${statusText(s, v, act, myTurn)}</div>
     <div class="dicebar">
       ${s.phase === 'setup' && myTurn && s.opts.sea && s.setup.need === 'path' ? `<button data-a="toggleship">${app.build === 'ship' ? 'Bygg sti i stedet' : 'Bygg skip i stedet'}</button>` : ''}
@@ -1149,6 +1171,7 @@ function onPanelClick(e) {
     case 'trade': return tradeDialog(act);
     case 'hide': app.hideHand = !app.hideHand; return refresh();
     case 'menu': return gameMenu();
+    case 'addlan': return lanHostAdd();
   }
 }
 
@@ -1261,8 +1284,7 @@ function gameMenu() {
       if (a === 'x') close();
       if (a === 'quit') {
         if (app.mode !== 'local' && !confirmLeave()) return;
-        if (app.mode === 'client') localStorage.removeItem(JOINED);
-        if (app.mode === 'host') localStorage.removeItem(HOSTED);
+        // spillet huskes, så du kan gå tilbake fra hovedmenyen («Fortsett som vert» / «Koble til igjen»)
         home();
       }
       if (a === 'addlan') { close(); lanHostAdd(); }
@@ -1275,10 +1297,21 @@ function gameMenu() {
   });
   void s;
 }
-function confirmLeave() { return window.confirm('Forlate nettspillet?'); }
+function confirmLeave() { return window.confirm(app.mode === 'host' ? 'Gå til hovedmenyen? Spillet holdes på pause, og du kan fortsette som vert derfra.' : 'Gå til hovedmenyen? Du kan koble til igjen derfra.'); }
 function rulesShort() {
   return `<h3>Kort oppsummert</h3><p>Kast terninger → felt med tallet produserer. Bygg stier, gårder (1 poeng) og borger (2 poeng). 7 = trollet. Først til ${app.state.opts.vp} poeng vinner.</p><ul>${Object.values(E.CARDS).map((c) => `<li><b>${c.name}</b>: ${c.text}</li>`).join('')}</ul>`;
 }
+
+// Når appen hentes frem igjen (mobilen kan ha stengt forbindelsene i bakgrunnen)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
+  if (app.mode === 'client' && app.code && !app.reconnecting && (!app.host || !app.host.open || Date.now() - (app.lastMsg || 0) > 8000)) lostHost();
+});
+window.addEventListener('online', () => {
+  if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
+  if (app.mode === 'client' && app.code && !app.reconnecting && (!app.host || !app.host.open)) lostHost();
+});
 
 // ================= Oppstart =================
 // Oppdateringer: ny versjon lastes ned i bakgrunnen. I menyen tas den i bruk med en gang,
