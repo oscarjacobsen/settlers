@@ -221,3 +221,10 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .page { overflow-x: hidden; }
 .hex.hot.blocked polygon { animation-name: blockflash; }
 @keyframes blockflash { 0%, 100% { filter: none; stroke: #e8d9b0; } 50% { filter: brightness(.85) sepia(1) saturate(6) hue-rotate(-40deg) drop-shadow(0 0 10px #ff3b30); stroke: #ff3b30; stroke-width: 7; } }
+
+.res.tin { box-shadow: 0 0 0 3px #3fd16a inset, 0 0 10px #3fd16a; }
+.res.tout { box-shadow: 0 0 0 3px #ff4d4d inset, 0 0 10px #ff4d4d; background: #3a1616; }
+.tbadge { position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); font-style: normal; font-weight: 800; font-size: .85em; border-radius: 10px; padding: 0 .45em; }
+.tbadge.in { background: #3fd16a; color: #062a10; }
+.tbadge.out { background: #ff4d4d; color: #fff; }
+.hand { padding-bottom: 6px; }

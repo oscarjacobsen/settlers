@@ -856,7 +856,11 @@ function panelHtml(s, v, act, myTurn, mode) {
       ${s.longest.p === i ? '<span class="badge" title="Lengste ferdsel">🛤</span>' : ''}${s.army.p === i ? '<span class="badge" title="Sterkeste skjoldborg">⚔</span>' : ''}</div>`;
   }).join('');
   const canAct = myTurn && s.phase === 'main';
-  const res = RES.map((r) => { const g = gainOf(v, r); return `<div class="res r-${r} ${g ? 'gain' : ''}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}<span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`; }).join('');
+  // handelsforslag: vis på hånden hva du får (+, grønn) og gir (−, rød) hvis handelen gjennomføres
+  const tr = s.trade;
+  const tIn = tr ? (tr.from === v ? tr.get : tr.give) : {}, tOut = tr ? (tr.from === v ? tr.give : tr.get) : {};
+  const res = RES.map((r) => { const g = gainOf(v, r); const ti = tIn[r] || 0, to = tOut[r] || 0;
+    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
