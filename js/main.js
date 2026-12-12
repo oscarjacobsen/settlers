@@ -722,7 +722,7 @@ function refresh() {
   if (cb) {
     const names = { path: 'stien', ship: 'skipet', farm: 'gården', town: 'borgen' };
     cb.hidden = !app.pending;
-    cb.innerHTML = app.pending ? `<span>Plassere ${names[app.pending.kind]} her?</span><button class="ok" data-c="ok" title="Lås plasseringen">✔</button><button class="no" data-c="no" title="Avbryt">✖</button>` : '';
+    cb.innerHTML = app.pending ? `<span>Plassere ${names[app.pending.kind]} her?<small>Trykk igjen eller ✔</small></span><button class="ok" data-c="ok" title="Lås plasseringen">✔</button><button class="no" data-c="no" title="Avbryt">✖</button>` : '';
   }
   renderBoard($('#board'), s, hl);
   $('#panel').innerHTML = panelHtml(s, v, act, myTurn, mode);
@@ -976,6 +976,8 @@ function onBoardClick(e) {
     // første trykk viser brikken; brukeren kan trykke andre steder før den låses med ✔
     const at = +(vEl ? vEl.dataset.vert : eEl.dataset.edge);
     if (!app.pickMode) return;
+    // andre trykk på samme plass = bekreft (som grønn ✔)
+    if (app.pending && app.pending.kind === app.pickMode && app.pending.at === at) return confirmPlacement(true);
     app.pending = { kind: app.pickMode, at };
     refresh();
   } else if (tEl && s.phase === 'troll') {

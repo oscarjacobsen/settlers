@@ -158,3 +158,4 @@ button.install { background: #2a6a3a; border-color: #3f8f52; }
 .confirmbar button { width: 2.6em; height: 2.6em; border-radius: 50%; font-size: 1.25em; font-weight: 800; padding: 0; margin: 0; }
 .confirmbar .ok { background: #2fa84f; border-color: #4fc36a; color: #fff; }
 .confirmbar .no { background: #6a2a2a; border-color: #a04040; color: #fff; }
+.confirmbar span small { display: block; font-weight: 400; font-size: .75em; color: var(--muted); }
