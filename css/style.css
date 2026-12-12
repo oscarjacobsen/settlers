@@ -262,3 +262,4 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .pchip.hid { background: #8fa3b8; color: #102030; }
 @keyframes chip { 0% { opacity: 0; transform: translateX(-6px); } 8% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
 .card.vp { background: #3a3f44; border-color: #5c6369; color: #b9c0c6; filter: grayscale(1); }
+.card.vp.stack { position: relative; margin-right: calc(.15em + var(--stack) * 4px); box-shadow: calc(var(--stack) * 2px) calc(var(--stack) * -2px) 0 -1px #2c3034, calc(var(--stack) * 4px) calc(var(--stack) * -4px) 0 -2px #4a5055; }

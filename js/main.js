@@ -963,11 +963,14 @@ function panelHtml(s, v, act, myTurn, mode) {
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
   };
   // poengkort (Runestein) kan ikke spilles: vises grå og sist
-  const cards = [...me.cards.map((c) => ({ c, fresh: false })), ...me.fresh.map((c) => ({ c, fresh: true }))]
-    .sort((a, b) => (a.c === 'rune') - (b.c === 'rune'));
-  const cardHtml = cards.length ? cards.map(({ c, fresh }) => {
+  const all = [...me.cards.map((c) => ({ c, fresh: false })), ...me.fresh.map((c) => ({ c, fresh: true }))];
+  const runes = all.filter((x) => x.c === 'rune').length;
+  // alle poengkort vises som én stabel med totalsum
+  const cards = [...all.filter((x) => x.c !== 'rune'), ...(runes ? [{ c: 'rune', fresh: false, n: runes }] : [])];
+  const cardHtml = cards.length ? cards.map(({ c, fresh, n }) => {
     const playable = myTurn && !fresh && !s.played && c !== 'rune' && (s.phase === 'main' || (s.phase === 'roll' && c === 'shield'));
-    return `<button class="card ${playable ? 'playable' : ''} ${c === 'rune' ? 'vp' : ''}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="Trykk for å se kortet">${CARD_ICON[c]} ${E.CARDS[c].name}${c === 'rune' ? ' (+1p)' : ''}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
+    if (c === 'rune') return `<button class="card vp ${n > 1 ? 'stack' : ''}" data-play="rune" data-fresh="0" style="--stack:${Math.min(n, 4) - 1}" title="Trykk for å se kortet">${CARD_ICON.rune} ${E.CARDS.rune.name}${n > 1 ? ` ×${n}` : ''} (+${n}p)</button>`;
+    return `<button class="card ${playable ? 'playable' : ''}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="Trykk for å se kortet">${CARD_ICON[c]} ${E.CARDS[c].name}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
   }).join('') : '<span class="muted small">Ingen sagakort</span>';
   const ev = s.event ? `<div class="event"><b>📜 ${E.EVENTS[s.event].name}</b> ${E.EVENTS[s.event].text}</div>` : '';
   const trade = tradeHtml(s, v);
