@@ -235,3 +235,12 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .htrade .accept { background: #2fa84f; border-color: #4fc36a; color: #fff; font-weight: 700; }
 .htrade .decline { background: #8a2f2f; border-color: #b04a4a; color: #fff; font-weight: 700; }
 .htrade .on { outline: 3px solid #ffd84a; }
+
+.seg { display: flex; flex-wrap: wrap; gap: .25em; }
+.seg button { margin: 0; flex: 1; }
+.colrow { display: flex; align-items: center; gap: .5em; padding: .3em 0; border-bottom: 1px solid #2b4a62; flex-wrap: wrap; }
+.colrow .nm { width: 7.5em; font-weight: 600; }
+.swatches { display: flex; flex-wrap: wrap; gap: .25em; }
+.sw { width: 1.9em; height: 1.9em; border-radius: 50%; padding: 0; margin: 0; border: 2px solid #0008; }
+.sw.on { outline: 3px solid #ffd84a; outline-offset: 1px; }
+.sw:disabled { opacity: .2; }

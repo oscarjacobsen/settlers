@@ -176,11 +176,12 @@ function optionsHtml(o = {}) {
   <fieldset class="opts"><legend>Utvidelser</legend>
     <label><input type="checkbox" name="sea" ${o.sea ? 'checked' : ''}> <b>Havferd</b> – sjø, skip og ukjente øyer å utforske</label>
     <label><input type="checkbox" name="events" ${o.events ? 'checked' : ''}> <b>Varsler</b> – et hendelseskort hver tur</label>
+    <label>Tempo for AI-spillere: <select name="speed"><option value="fast">Rask</option><option value="normal" selected>Normal</option><option value="slow">Rolig</option><option value="vslow">Svært rolig</option></select></label>
     <label>Seierspoeng: <select name="vp">${[8, 10, 12, 14].map((v) => `<option ${v === (o.vp || 0) ? 'selected' : ''} value="${v}">${v}</option>`).join('')}<option value="" ${o.vp ? '' : 'selected'}>Standard (10, 12 med Havferd)</option></select></label>
   </fieldset>`;
 }
 function readOpts(root) {
-  return { sea: $('[name=sea]', root).checked, events: $('[name=events]', root).checked, vp: +$('[name=vp]', root).value || undefined };
+  return { sea: $('[name=sea]', root).checked, events: $('[name=events]', root).checked, vp: +$('[name=vp]', root).value || undefined, speed: $('[name=speed]', root)?.value || 'normal' };
 }
 
 function localSetup() {
@@ -765,7 +766,13 @@ function scheduleAi() {
   let d;
   try { d = AI.decide(app.state, aiMemo); } catch (e) { console.error(e); return; }
   if (!d) return;
-  const fast = ['discard', 'respond', 'build'].includes(d.a?.type) && app.state.phase === 'setup';
+  // tempo styres av verten under ⚙ Innstillinger; etter et terningkast ventes det til animasjonen er ferdig
+  const base = SPEEDS[app.state.opts.speed || 'normal'].ms;
+  const justRolled = app.hot && app.hot.until > Date.now();
+  let delay = d.wait || base;
+  if (d.a?.type === 'respond' || d.a?.type === 'discard') delay = Math.round(base * 0.7);
+  if (d.a?.type === 'endTurn') delay = Math.round(base * 1.2);
+  if (justRolled) delay = Math.max(delay, app.hot.until - Date.now() + Math.round(base * 0.6));
   aiTimer = setTimeout(() => {
     if (d.wait) return scheduleAi();
     const before = app.state;
@@ -774,7 +781,54 @@ function scheduleAi() {
       const p = d.a.pid;
       if (app.state.phase === 'main' && E.currentActor(app.state) === p) dispatch({ type: 'endTurn', pid: p });
     }
-  }, d.wait || (fast ? 350 : 750));
+  }, delay);
+}
+
+const SPEEDS = {
+  fast: { name: 'Rask', ms: 700 },
+  normal: { name: 'Normal', ms: 1500 },
+  slow: { name: 'Rolig', ms: 2500 },
+  vslow: { name: 'Svært rolig', ms: 4000 },
+};
+const PALETTE = [['#c0392b', 'Rød'], ['#2471a3', 'Blå'], ['#f0f0f0', 'Hvit'], ['#e67e22', 'Oransje'], ['#27ae60', 'Grønn'], ['#8e44ad', 'Lilla'],
+  ['#f1c40f', 'Gul'], ['#16a5a5', 'Turkis'], ['#e84393', 'Rosa'], ['#8d6e63', 'Brun'], ['#7f8c8d', 'Grå'], ['#1b1b1b', 'Svart']];
+
+// Verten (eller denne enheten) endrer innstillinger direkte i spilltilstanden og sender den ut
+function hostSet(fn) {
+  if (app.mode === 'client') return toast('Bare verten kan endre innstillingene.');
+  const s = structuredClone(app.state);
+  fn(s);
+  app.state = s;
+  if (app.mode === 'host') { broadcast(); saveHost(); }
+  save();
+  refresh();
+}
+
+function settingsDialog() {
+  const canEdit = app.mode !== 'client';
+  modal(`<h3>⚙ Innstillinger</h3><div class="settings"></div>${canEdit ? '' : '<p class="small muted">Bare verten kan endre innstillingene.</p>'}<button class="primary" data-a="x">Ferdig</button>`, (m, close) => {
+    const draw = () => {
+      const s = app.state;
+      const sp = s.opts.speed || 'normal';
+      $('.settings', m).innerHTML = `
+        <h4>Tempo for datamaskinspillere</h4>
+        <div class="seg">${Object.entries(SPEEDS).map(([k, v]) => `<button data-speed="${k}" class="${sp === k ? 'on primary' : ''}" ${canEdit ? '' : 'disabled'}>${v.name}</button>`).join('')}</div>
+        <p class="small muted">Hvor lenge det går mellom hvert trekk AI-spillerne gjør. Etter terningkast venter spillet alltid til animasjonen er ferdig.</p>
+        <h4>Spillerfarger</h4>
+        ${s.players.map((p, i) => `<div class="colrow"><span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}</span><div class="swatches">${PALETTE.map(([c, n]) => {
+          const taken = s.players.some((o, j) => j !== i && o.color === c);
+          return `<button class="sw ${p.color === c ? 'on' : ''}" title="${n}${taken ? ' (opptatt)' : ''}" style="background:${c}" data-col="${i}:${c}" ${canEdit && !taken ? '' : 'disabled'}></button>`;
+        }).join('')}</div></div>`).join('')}`;
+    };
+    draw();
+    m.onclick = (e) => {
+      const sp = e.target.closest('[data-speed]')?.dataset.speed;
+      if (sp) { hostSet((s) => { s.opts.speed = sp; }); draw(); }
+      const col = e.target.closest('[data-col]')?.dataset.col;
+      if (col) { const [i, c] = col.split(':'); hostSet((s) => { s.players[+i].color = c; }); draw(); }
+      if (e.target.closest('[data-a=x]')) close();
+    };
+  });
 }
 
 function flyResources(s) {
@@ -1153,6 +1207,7 @@ function gameMenu() {
     ${app.mode === 'host' ? `<p class="small">Du er vert. Tilkoblet: ${app.conns.map((c) => `${esc(c.name)} ${c.conn ? '🟢' : '🔴'}`).join(', ') || 'ingen'}</p>` : ''}
     ${app.mode !== 'local' && app.code && app.hostKind !== 'lan' ? `<div class="roomcode"><div>Romkode</div><b>${esc(app.code)}</b></div><div class="qr">${N.qrSvg(location.origin + location.pathname + '?join=' + app.code)}</div><p class="small">Mister noen forbindelsen, kobler de til igjen automatisk. Bytter de enhet: skann koden og bruk samme navn. <button class="tiny" data-a="copyjoin">Kopier lenke</button></p>` : ''}
     ${app.mode === 'host' && app.hostKind === 'lan' ? '<button class="big" data-a="addlan">📶 Koble til spiller på nytt (QR)</button>' : ''}
+    <button class="big" data-a="settings">⚙ Innstillinger (tempo og farger)</button>
     <button class="big" data-a="rules">📖 Regler (kostnader)</button>
     ${installButton()}
     <button class="big" data-a="checkupdate">🔄 Se etter oppdatering</button>
@@ -1170,6 +1225,7 @@ function gameMenu() {
       }
       if (a === 'addlan') { close(); lanHostAdd(); }
       if (a === 'install') { close(); installApp(); }
+      if (a === 'settings') { close(); settingsDialog(); }
       if (a === 'checkupdate') { close(); checkForUpdate(true); }
       if (a === 'copyjoin') navigator.clipboard?.writeText(location.origin + location.pathname + '?join=' + app.code).then(() => toast('Lenken er kopiert.'));
       if (a === 'rules') { close(); modal(`<div class="rules">${rulesShort()}</div><button data-a="x">Lukk</button>`, (mm, cl) => (mm.onclick = (ev) => ev.target.closest('[data-a=x]') && cl())); }
