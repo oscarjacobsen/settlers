@@ -1,5 +1,5 @@
 // Fjordheim service worker – alt caches for offline spill
-const VERSION = 'fjordheim-v2';
+const VERSION = 'fjordheim-v3';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/engine.js', 'js/board.js', 'js/render.js', 'js/net.js', 'js/ai.js',

@@ -585,9 +585,7 @@ function gameScreen() {
     <div class="boardwrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
       <button class="menubtn" data-a="menu" title="Meny">☰</button>
       <div class="zoom"><button data-z="1.25">＋</button><button data-z="0.8">－</button><button data-z="0">⟲</button></div>
-      <div id="costcard" class="${localStorage.getItem('fjordheim-cost') === '0' ? 'closed' : ''}"><div class="cchead" data-a="togglecost">💰 Byggekostnader</div>
-        <table>${[['path', 'Sti', '0'], ['farm', 'Gård', '1'], ['town', 'Borg', '2'], ['card', 'Sagakort', '?'], ...(app.state.opts.sea ? [['ship', 'Skip', '0']] : [])].map(([k, n, vp]) => `<tr><th>${n}<small>${vp === '?' ? '' : vp + ' p'}</small></th><td>${Object.entries(E.COST[k]).map(([r, c]) => `<span title="${RES_NAME[r]}">${RES_ICON[r].repeat(c)}</span>`).join('')}</td></tr>`).join('')}</table>
-        <div class="deck">📜 Sagakort igjen: <b class="deckn">${app.state.deck.length}</b></div></div></div>
+      </div>
     <aside class="panel" id="panel"></aside></div>`;
   $('#board').addEventListener('click', onBoardClick);
   setupZoom($('.boardwrap'), $('#board'));
@@ -637,7 +635,6 @@ function refresh() {
   if (mode === 'path' || mode === 'ship') hl.edges = E.validSpots(s, act, mode);
   if (mode === 'troll') hl.tiles = E.validSpots(s, act, 'troll');
   hl.me = app.mode === 'local' ? 0 : app.me;
-  const ci = $('#costcard .deckn'); if (ci) ci.textContent = s.deck.length;
   trackGains(s);
   renderBoard($('#board'), s, hl);
   $('#panel').innerHTML = panelHtml(s, v, act, myTurn, mode);
@@ -890,7 +887,6 @@ function onPanelClick(e) {
     case 'trade': return tradeDialog(act);
     case 'hide': app.hideHand = !app.hideHand; return refresh();
     case 'menu': return gameMenu();
-    case 'togglecost': { const c = $('#costcard'); c.classList.toggle('closed'); localStorage.setItem('fjordheim-cost', c.classList.contains('closed') ? '0' : '1'); return; }
   }
 }
 

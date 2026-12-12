@@ -1,5 +1,6 @@
 // Fjordheim – tegner brettet som SVG
 import { geometry, hexCenter, hexCorner, TILE, RES_ICON, isLand } from './board.js';
+import { COST } from './engine.js';
 
 const S = 60; // hex-størrelse i SVG-enheter
 const NS = 'http://www.w3.org/2000/svg';
@@ -92,6 +93,23 @@ function drawTrays(s, cx, cy, rx, ry, me) {
   }
   return out.join('');
 }
+// Kostnadskort tegnet i brettet, nede i venstre hjørne (skaleres med kartet)
+function costCard(s, x, yBottom) {
+  const rows = [['path', 'Sti', '0 p'], ['farm', 'Gård', '1 p'], ['town', 'Borg', '2 p'], ['card', 'Sagakort', ''], ...(s.opts.sea ? [['ship', 'Skip', '0 p']] : [])];
+  const rh = 24, w = 200, h = 30 + rows.length * rh + 24;
+  const y = yBottom - h;
+  const o = [`<g class="costcard" transform="translate(${x} ${y})"><rect width="${w}" height="${h}" rx="10" fill="#f2e6c8" stroke="#8b6b3a" stroke-width="2.5" opacity=".95"/>`,
+    `<text x="10" y="20" font-size="14" font-weight="800" fill="#2a2010">Byggekostnader</text>`];
+  rows.forEach(([k, name, vp], i) => {
+    const ry = 30 + i * rh + 16;
+    o.push(`<text x="10" y="${ry}" font-size="12.5" font-weight="700" fill="#2a2010">${name}</text><text x="70" y="${ry}" font-size="10" fill="#6a5530">${vp}</text>`);
+    const icons = Object.entries(COST[k]).flatMap(([r, n]) => Array(n).fill(RES_ICON[r]));
+    icons.forEach((ic, j) => o.push(`<text x="${92 + j * 18}" y="${ry}" font-size="13">${ic}</text>`));
+  });
+  o.push(`<line x1="8" x2="${w - 8}" y1="${h - 24}" y2="${h - 24}" stroke="#c9b68a"/><text x="10" y="${h - 8}" font-size="11.5" fill="#2a2010">📜 Sagakort igjen: <tspan font-weight="800">${s.deck.length}</tspan></text></g>`);
+  return o.join('');
+}
+
 const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function renderBoard(svg, s, hl = {}) {
@@ -105,6 +123,7 @@ export function renderBoard(svg, s, hl = {}) {
   const padX = S * 1.1 + (trays ? 250 : 0), padY = S * 1.1 + (trays ? 130 : 0);
   svg.setAttribute('viewBox', `${minX - padX} ${minY - padY} ${maxX - minX + 2 * padX} ${maxY - minY + 2 * padY}`);
   const out = [DEFS];
+  if (trays) out.push(costCard(s, minX - padX + 12, maxY + padY - 12));
   if (trays) out.push(drawTrays(s, (minX + maxX) / 2, (minY + maxY) / 2, (maxX - minX) / 2 + S * 1.1 + 125, (maxY - minY) / 2 + S * 1.1 + 68, hl.me));
   const V = (vi) => ({ x: g.verts[vi].x * S, y: g.verts[vi].y * S });
 
