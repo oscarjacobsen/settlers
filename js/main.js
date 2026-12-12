@@ -932,6 +932,24 @@ function setupZoom(wrap, svg) {
   svg.addEventListener('click', (e) => { if (moved > 6) { e.stopPropagation(); e.preventDefault(); moved = 0; } }, true);
 }
 
+function nearestSpot(e) {
+  const svg = $('#board');
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(ctm.inverse());
+  let best = null, bd = 45; // SVG-enheter (sekskanten er 60)
+  svg.querySelectorAll('.spot').forEach((el) => {
+    let x, y;
+    if (el.tagName === 'circle') { x = +el.getAttribute('cx'); y = +el.getAttribute('cy'); }
+    else { x = (+el.getAttribute('x1') + +el.getAttribute('x2')) / 2; y = (+el.getAttribute('y1') + +el.getAttribute('y2')) / 2; }
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d < bd) { bd = d; best = el; }
+  });
+  return best;
+}
+
 function confirmPlacement(ok) {
   const s = app.state;
   const p = app.pending;
@@ -947,7 +965,13 @@ function onBoardClick(e) {
   const s = app.state;
   const act = E.currentActor(s);
   if (!mine(act)) return;
-  const vEl = e.target.closest('[data-vert]'), eEl = e.target.closest('[data-edge]'), tEl = e.target.closest('.hex.pick');
+  let vEl = e.target.closest('[data-vert]'), eEl = e.target.closest('[data-edge]');
+  const tEl = e.target.closest('.hex.pick');
+  // stort treffområde: velg nærmeste lovlige plass innenfor ca. en halv sekskant fra der man trykket
+  if (!vEl && !eEl && app.pickMode && app.pickMode !== 'troll') {
+    const near = nearestSpot(e);
+    if (near) { if (near.dataset.vert !== undefined) vEl = near; else eEl = near; }
+  }
   if (vEl || eEl) {
     // første trykk viser brikken; brukeren kan trykke andre steder før den låses med ✔
     const at = +(vEl ? vEl.dataset.vert : eEl.dataset.edge);

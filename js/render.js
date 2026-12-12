@@ -206,7 +206,7 @@ export function renderBoard(svg, s, hl = {}) {
   }
   if (hl.verts) for (const vi of hl.verts) {
     const p = V(vi);
-    out.push(`<circle class="spot" data-vert="${vi}" cx="${p.x}" cy="${p.y}" r="11" />`);
+    out.push(`<circle class="spot" data-vert="${vi}" cx="${p.x}" cy="${p.y}" r="14" />`);
   }
   svg.innerHTML = out.join('');
 }
