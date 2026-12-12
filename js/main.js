@@ -736,6 +736,12 @@ function refresh() {
   if (mode === 'troll') hl.tiles = E.validSpots(s, act, 'troll');
   hl.me = app.mode === 'local' ? 0 : app.me;
   trackGains(s);
+  if (s.declined && s.declined.id !== app.lastDeclId) {
+    const first = app.lastDeclId === undefined && !app.declSeen;
+    app.lastDeclId = s.declined.id;
+    if (!first) { app.declUntil = Date.now() + 6000; setTimeout(refresh, 6100); }
+  }
+  app.declSeen = true;
   // foreløpig plassering: vises, men låses først med grønn ✔
   app.pickMode = mode;
   const spots = hl.verts || hl.edges || [];
@@ -957,6 +963,7 @@ function panelHtml(s, v, act, myTurn, mode) {
       ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? 'Sti' : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
     </div>${trade}
     <h4>${esc(me.name)} sin hånd ${app.mode === 'local' ? `<button class="tiny" data-a="hide">${app.hideHand ? 'Vis' : 'Skjul'}</button>` : ''}</h4>
+    ${showHand && !s.trade && s.declined && mine(s.declined.p) && app.declUntil > Date.now() ? '<div class="declined">✖ Handel avslått <small>Ingen godtok tilbudet ditt</small></div>' : ''}
     ${showHand ? handTradeBar(s, v) : ''}
     ${showHand ? `<div class="hand">${res}</div>` : '<div class="muted">Skjult</div>'}
     <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">

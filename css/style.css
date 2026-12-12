@@ -256,3 +256,5 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .sc-btns .big { width: auto; flex: 1; margin: 0; }
 .offline { background: #4a1f1f; border: 1px solid #a04040; border-radius: 8px; padding: .3em .5em; margin: .3em 0; font-size: .85em; }
 .lanstatus { font-weight: 600; }
+.declined { margin: .2em 0 .45em; padding: .4em .6em; border-radius: 10px; background: #4a1414; border: 2px solid #ff4d4d; color: #ff6b6b; font-weight: 800; font-size: 1.05em; animation: pop .4s ease-out; }
+.declined small { display: block; color: #f3b0b0; font-weight: 500; font-size: .75em; }

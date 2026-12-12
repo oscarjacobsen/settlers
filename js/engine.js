@@ -488,6 +488,7 @@ function step(s, a) {
       // alle har avslått: budrunden avsluttes automatisk
       if (t.no.length >= s.players.length - 1) {
         log(s, `Ingen godtok tilbudet fra ${s.players[t.from].name}.`);
+        s.declined = { p: t.from, id: (s.declined?.id || 0) + 1 };
         s.trade = null;
       }
       return;
