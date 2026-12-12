@@ -55,6 +55,45 @@ const shipD = (x, y, ang, c) =>
 const trollD = (x, y) =>
   `<g transform="translate(${x} ${y - 4})" filter="url(#shadow)"><ellipse cx="0" cy="14" rx="13" ry="9" fill="#3b4a2f"/><circle r="12" fill="#5c7046" stroke="#222" stroke-width="1.5"/><ellipse cx="0" cy="3" rx="4" ry="6" fill="#4d5e3a"/><circle cx="-5" cy="-3" r="2" fill="#ff5"/><circle cx="5" cy="-3" r="2" fill="#ff5"/><path d="M-11 -6 L-17 -16 M11 -6 L17 -16" stroke="#222" stroke-width="2"/></g>`;
 
+// Brikker som er igjen, lagt ut rundt brettet for hver spiller
+function drawTrays(s, cx, cy, rx, ry, me) {
+  const n = s.players.length;
+  const out = [];
+  // start nederst (egen spiller nederst når den er kjent) og gå med klokka
+  const base = me >= 0 && me !== undefined ? me : 0;
+  for (let k = 0; k < n; k++) {
+    const i = (base + k) % n;
+    const p = s.players[i];
+    const ang = Math.PI / 2 + (k * 2 * Math.PI) / n;
+    let x = cx + rx * Math.cos(ang), y = cy + ry * Math.sin(ang);
+    const c = p.color;
+    const L = p.left;
+    const g = [`<g class="tray" transform="translate(${x.toFixed(0)} ${y.toFixed(0)})">`];
+    const w = 230, h = s.opts.sea ? 120 : 98;
+    const active = (s.phase === 'setup' ? s.setup.order[s.setup.step] : s.turn) === i;
+    g.push(`<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="12" fill="rgba(8,24,36,.55)" stroke="${active ? '#ffd84a' : 'rgba(255,255,255,.15)'}" stroke-width="${active ? 3 : 1.5}"/>`);
+    g.push(`<text x="0" y="${-h / 2 + 15}" text-anchor="middle" font-size="13" font-weight="700" fill="#f1ead8">${esc(p.name)}</text>`);
+    let row = -h / 2 + 34;
+    for (let j = 0; j < L.town; j++) g.push(`<g transform="translate(${-w / 2 + 22 + j * 30} ${row}) scale(.7)">${townD(0, 0, c)}</g>`);
+    for (let j = 0; j < L.farm; j++) g.push(`<g transform="translate(${-w / 2 + 132 + j * 19} ${row + 2}) scale(.7)">${houseD(0, 0, c)}</g>`);
+    row += 26;
+    // stier i bunter på tre
+    for (let j = 0; j < L.path; j++) {
+      const grp = Math.floor(j / 3), k2 = j % 3;
+      const bx = -w / 2 + 14 + grp * 42, by = row + k2 * 6;
+      g.push(`<rect x="${bx}" y="${by}" width="34" height="4.5" rx="1.5" fill="${c}" stroke="#111" stroke-width=".8"/>`);
+    }
+    if (s.opts.sea) {
+      row += 30;
+      g.push(`<g transform="translate(${-w / 2 + 22} ${row}) scale(.6)">${shipD(0, 0, 0, c)}</g><text x="${-w / 2 + 38}" y="${row + 4}" font-size="12" fill="#f1ead8">× ${L.ship}</text>`);
+    }
+    g.push('</g>');
+    out.push(g.join(''));
+  }
+  return out.join('');
+}
+const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
 export function renderBoard(svg, s, hl = {}) {
   const g = geometry(s.tiles);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -62,9 +101,11 @@ export function renderBoard(svg, s, hl = {}) {
     const c = hexCenter(t.q, t.r, S);
     minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
   }
-  const pad = S * 1.1;
-  svg.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${maxX - minX + 2 * pad} ${maxY - minY + 2 * pad}`);
+  const trays = hl.trays !== false;
+  const padX = S * 1.1 + (trays ? 250 : 0), padY = S * 1.1 + (trays ? 130 : 0);
+  svg.setAttribute('viewBox', `${minX - padX} ${minY - padY} ${maxX - minX + 2 * padX} ${maxY - minY + 2 * padY}`);
   const out = [DEFS];
+  if (trays) out.push(drawTrays(s, (minX + maxX) / 2, (minY + maxY) / 2, (maxX - minX) / 2 + S * 1.1 + 125, (maxY - minY) / 2 + S * 1.1 + 68, hl.me));
   const V = (vi) => ({ x: g.verts[vi].x * S, y: g.verts[vi].y * S });
 
   s.tiles.forEach((t, ti) => {

@@ -3,11 +3,16 @@ import { RES, RES_NAME, RES_ICON, TILE } from './board.js';
 import * as E from './engine.js';
 import { renderBoard } from './render.js';
 import * as N from './net.js';
+import * as AI from './ai.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SAVE = 'fjordheim-save';
 const NAME = 'fjordheim-name';
+const JOINED = 'fjordheim-joined'; // klient: {code, at}
+const HOSTED = 'fjordheim-hosted'; // vert: {code, kind, state, seats, at}
+const FRESH = 12 * 3600 * 1000;
+const readJson = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return v && Date.now() - v.at < FRESH ? v : null; } catch (e) { return null; } };
 const CID = localStorage.getItem('fjordheim-cid') || Math.random().toString(36).slice(2);
 localStorage.setItem('fjordheim-cid', CID);
 
@@ -56,11 +61,14 @@ function home() {
   leaveNet();
   app.mode = null; app.state = null;
   const saved = localStorage.getItem(SAVE);
+  const rejoin = readJson(JOINED), hosted = readJson(HOSTED);
   screen(`
   <div class="home">
     <div class="logo">${logoSvg()}<h1>Fjordheim</h1><p class="tag">Samle, handle og bygg ditt rike langs fjorden</p></div>
     <div class="menu">
-      ${saved ? '<button class="big primary" data-a="resume">▶ Fortsett spillet</button>' : ''}
+      ${rejoin ? `<button class="big primary" data-a="rejoin">🔄 Koble til igjen (rom ${esc(rejoin.code)})</button>` : ''}
+      ${hosted ? `<button class="big primary" data-a="rehost">🔄 Fortsett som vert (${hosted.kind === 'online' ? 'rom ' + esc(hosted.code) : 'lokalt nett'})</button>` : ''}
+      ${saved ? '<button class="big primary" data-a="resume">▶ Fortsett spillet på denne enheten</button>' : ''}
       <button class="big ${saved ? '' : 'primary'}" data-a="local">👥 Spill på denne enheten</button>
       <button class="big" data-a="host">🌐 Start nettspill</button>
       <button class="big" data-a="join">🔗 Bli med i nettspill</button>
@@ -73,6 +81,8 @@ function home() {
   $('#app').onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'resume') resume();
+    if (a === 'rejoin') rejoinGame(rejoin.code);
+    if (a === 'rehost') rehost(hosted);
     if (a === 'local') localSetup();
     if (a === 'host') hostLobby('online');
     if (a === 'lan') lanChoice();
@@ -100,15 +110,23 @@ function readOpts(root) {
 
 function localSetup() {
   let n = 4;
+  let prevKinds = ['', 'normal', 'normal', 'normal', 'normal', 'normal'];
   const draw = () => {
-    const names = [...Array(n)].map((_, i) => $(`[name=p${i}]`)?.value || `Spiller ${i + 1}`);
+    if ($('[name=k0]')) prevKinds = [...Array(6)].map((_, i) => $(`[name=k${i}]`)?.value ?? prevKinds[i]);
+    const kinds = [...Array(n)].map((_, i) => prevKinds[i] ?? '');
+    const names = [...Array(n)].map((_, i) => $(`[name=p${i}]`)?.value || (kinds[i] ? AI.AI_NAMES[i] : `Spiller ${i + 1}`));
     screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Nytt spill på denne enheten</h2>
       <label>Antall spillere: <select name="n">${[2, 3, 4, 5, 6].map((v) => `<option ${v === n ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <div class="names">${names.map((nm, i) => `<label class="pname"><span class="dot" style="background:${E.COLORS[i]}"></span><input name="p${i}" value="${esc(nm)}" maxlength="16"></label>`).join('')}</div>
+      <div class="names">${names.map((nm, i) => `<label class="pname"><span class="dot" style="background:${E.COLORS[i]}"></span><input name="p${i}" value="${esc(nm)}" maxlength="16"><select name="k${i}" class="kind">${kindOptions(kinds[i])}</select></label>`).join('')}</div>
       ${n > 4 ? '<p class="small muted">5–6 spillere gir et større brett.</p>' : ''}
       ${optionsHtml()}
       <button class="big primary" data-a="start">Start spillet</button></div>`);
     $('[name=n]').onchange = (e) => { n = +e.target.value; draw(); };
+    document.querySelectorAll('select.kind').forEach((sel, i) => (sel.onchange = () => {
+      const inp = $(`[name=p${i}]`);
+      if (sel.value && /^Spiller \d$/.test(inp.value)) inp.value = AI.AI_NAMES[i];
+      if (!sel.value && AI.AI_NAMES.includes(inp.value)) inp.value = `Spiller ${i + 1}`;
+    }));
   };
   draw();
   $('#app').onclick = (e) => {
@@ -116,12 +134,19 @@ function localSetup() {
     if (a === 'back') home();
     if (a === 'start') {
       const names = [...Array(n)].map((_, i) => $(`[name=p${i}]`).value.trim() || `Spiller ${i + 1}`);
+      const ai = [...Array(n)].map((_, i) => $(`[name=k${i}]`).value || null);
+      if (ai.every(Boolean)) return toast('Minst én spiller må være et menneske.');
       app.mode = 'local';
-      app.state = E.newGame({ names, ...readOpts($('#app')) });
+      app.state = E.newGame({ names, ai, ...readOpts($('#app')) });
       save();
       gameScreen();
     }
   };
+}
+
+function kindOptions(sel) {
+  return `<option value="" ${!sel ? 'selected' : ''}>👤 Menneske</option>` +
+    Object.entries(AI.LEVELS).map(([k, l]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>🤖 AI – ${l}</option>`).join('');
 }
 
 function resume() {
@@ -160,7 +185,8 @@ const costTxt = (c) => Object.entries(c).map(([r, n]) => `${n} ${RES_ICON[r]} ${
 
 // ================= Nettspill: vert =================
 function leaveNet() {
-  app.conns.forEach((c) => c.conn.close());
+  clearTimeout(app.retryT); app.retryT = null; clearInterval(app.pingT); app.reconnecting = false;
+  app.conns.forEach((c) => c.conn?.close());
   app.conns = [];
   if (app.host) app.host.close();
   app.host = null;
@@ -176,7 +202,7 @@ function hostLobby(kind) {
   leaveNet();
   app.mode = 'host';
   app.me = 0;
-  app.lobby = { kind, code: N.randomCode(), opts: {}, status: kind === 'online' ? 'Kobler til…' : '' };
+  app.lobby = { kind, code: N.randomCode(), opts: {}, ai: [], status: kind === 'online' ? 'Kobler til…' : '' };
   drawLobby();
   if (kind === 'online') {
     N.hostOnline(app.lobby.code, onGuest).then((peer) => {
@@ -211,11 +237,13 @@ function drawLobby() {
       <p class="small muted">${esc(L.status)}</p>` : `
       <p>Legg til én spiller om gangen. Begge må være på samme Wi-Fi.</p>
       <button data-a="addlan" class="primary">➕ Legg til spiller</button>`}
-    <h3>Spillere (${players.length + 1}/6)</h3>
+    <h3>Spillere (${players.length + 1 + L.ai.length}/6)</h3>
     <ul class="plist"><li><span class="dot" style="background:${E.COLORS[0]}"></span>${esc(prevName)} (deg)</li>
-      ${players.map((c, i) => `<li><span class="dot" style="background:${E.COLORS[i + 1]}"></span>${esc(c.name)}</li>`).join('')}</ul>
+      ${players.map((c, i) => `<li><span class="dot" style="background:${E.COLORS[i + 1]}"></span>${esc(c.name)}</li>`).join('')}
+      ${L.ai.map((lv, j) => `<li><span class="dot" style="background:${E.COLORS[players.length + 1 + j]}"></span>🤖 ${AI.AI_NAMES[players.length + 1 + j]} (${AI.LEVELS[lv]}) <button class="tiny" data-rmai="${j}">Fjern</button></li>`).join('')}</ul>
+    ${players.length + 1 + L.ai.length < 6 ? `<div class="addai">Legg til AI-spiller: ${Object.entries(AI.LEVELS).map(([k, l]) => `<button class="tiny" data-addai="${k}">🤖 ${l}</button>`).join('')}</div>` : ''}
     ${optionsHtml(prevOpts)}
-    <button class="big primary" data-a="start" ${players.length ? '' : 'disabled'}>Start spillet</button>
+    <button class="big primary" data-a="start" ${players.length + L.ai.length ? '' : 'disabled'}>Start spillet</button>
   </div>`);
   $('#app').onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
@@ -223,6 +251,10 @@ function drawLobby() {
     if (a === 'copy') navigator.clipboard?.writeText(url).then(() => toast('Lenken er kopiert.'));
     if (a === 'addlan') lanHostAdd();
     if (a === 'start') hostStart();
+    const add = e.target.closest('[data-addai]')?.dataset.addai;
+    if (add && app.conns.length + 1 + L.ai.length < 6) { L.ai.push(add); drawLobby(); }
+    const rm = e.target.closest('[data-rmai]')?.dataset.rmai;
+    if (rm !== undefined) { L.ai.splice(+rm, 1); drawLobby(); }
   };
   $('[name=myname]').onchange = (e) => localStorage.setItem(NAME, e.target.value);
 }
@@ -231,12 +263,14 @@ function onGuest(conn) {
   const entry = { conn, pid: -1, cid: null, name: '?' };
   conn.onMessage((m) => hostReceive(entry, m));
   conn.onClose(() => {
+    const target = entry.merged || entry;
     if (!app.state) {
       app.conns = app.conns.filter((c) => c !== entry);
       if (app.lobby) drawLobby();
-    } else {
-      entry.conn = null;
-      if (entry.pid >= 0) toast(`${app.state.players[entry.pid].name} mistet forbindelsen.`);
+    } else if (target.conn === conn) {
+      target.conn = null;
+      if (target.pid >= 0) toast(`${app.state.players[target.pid].name} mistet forbindelsen. De kan koble til igjen.`);
+      if ($('#board')) refresh();
     }
   });
 }
@@ -247,10 +281,20 @@ function hostReceive(entry, m) {
     entry.name = String(m.name || 'Gjest').slice(0, 16);
     if (app.state) {
       // gjenoppkobling midt i spillet
-      const old = app.conns.find((c) => c.cid === m.cid && c !== entry);
-      if (!old) { entry.conn.send({ t: 'err', msg: 'Spillet har allerede startet.' }); return; }
+      let old = app.conns.find((c) => c.cid === m.cid && c !== entry);
+      // ny enhet / nettleser: ta over en frakoblet plass med samme navn
+      if (!old) old = app.conns.find((c) => !c.conn && c.name.toLowerCase() === entry.name.toLowerCase());
+      if (!old) {
+        const free = app.conns.filter((c) => !c.conn).map((c) => c.name);
+        entry.conn.send({ t: 'err', msg: free.length ? `Spillet er i gang. Bruk samme navn som før: ${free.join(', ')}` : 'Spillet har allerede startet.' });
+        return;
+      }
+      if (old.conn && old.conn !== entry.conn) { try { old.conn.close(); } catch (e) { /* */ } }
       old.conn = entry.conn;
+      old.cid = m.cid;
+      entry.merged = old;
       old.conn.onMessage((mm) => hostReceive(old, mm));
+      saveHost();
       old.conn.send({ t: 'welcome', pid: old.pid });
       old.conn.send({ t: 'state', s: app.state });
       toast(`${old.name} er tilbake.`);
@@ -274,13 +318,56 @@ function hostStart() {
   const opts = readOpts($('#app'));
   const myname = $('[name=myname]').value.trim() || 'Vert';
   localStorage.setItem(NAME, myname);
-  const names = [myname, ...app.conns.map((c) => c.name)];
+  const nHum = app.conns.length + 1;
+  const ais = app.lobby.ai.slice(0, 6 - nHum);
+  const names = [myname, ...app.conns.map((c) => c.name), ...ais.map((_, j) => AI.AI_NAMES[nHum + j])];
   app.conns.forEach((c, i) => (c.pid = i + 1));
-  app.state = E.newGame({ names, ...opts });
+  app.state = E.newGame({ names, ai: [null, ...app.conns.map(() => null), ...ais], ...opts });
   app.conns.forEach((c) => c.conn?.send({ t: 'welcome', pid: c.pid }));
+  app.hostKind = app.lobby.kind;
+  app.code = app.lobby.code;
   broadcast();
   app.lobby = null;
+  saveHost();
+  startPing();
   gameScreen();
+}
+
+function saveHost() {
+  if (app.mode !== 'host' || !app.state) return;
+  if (app.state.phase === 'over') { localStorage.removeItem(HOSTED); return; }
+  localStorage.setItem(HOSTED, JSON.stringify({ code: app.code, kind: app.hostKind, state: app.state, at: Date.now(),
+    seats: app.conns.map((c) => ({ cid: c.cid, name: c.name, pid: c.pid })) }));
+}
+function startPing() {
+  clearInterval(app.pingT);
+  app.pingT = setInterval(() => {
+    if (app.mode === 'host') app.conns.forEach((c) => c.conn?.send({ t: 'ping' }));
+    else if (app.mode === 'client' && app.host && !app.reconnecting && Date.now() - app.lastMsg > 15000) lostHost();
+  }, 4000);
+}
+
+// Vert: start opp igjen etter oppfrisking, med samme romkode og spill
+async function rehost(h) {
+  leaveNet();
+  app.mode = 'host'; app.me = 0;
+  app.state = h.state; app.code = h.code; app.hostKind = h.kind;
+  app.conns = h.seats.map((x) => ({ conn: null, pid: x.pid, cid: x.cid, name: x.name }));
+  gameScreen();
+  startPing();
+  if (h.kind !== 'online') { toast('Spillet er gjenopprettet. Koble til spillerne på nytt via menyen (☰).', 6000); return; }
+  let tries = 0;
+  const attempt = async () => {
+    try {
+      app.peer = await N.hostOnline(h.code, onGuest);
+      toast(`Rom ${h.code} er åpent igjen. Spillerne kobles til automatisk.`, 5000);
+    } catch (e) {
+      // romkoden kan være opptatt i noen sekunder etter at siden ble lastet på nytt
+      if (++tries < 30 && app.mode === 'host') { app.retryT = setTimeout(attempt, 3000); if (tries === 1) toast('Åpner rommet igjen…', 4000); }
+      else toast('Klarte ikke å åpne rommet igjen: ' + (e.message || e.type), 6000);
+    }
+  };
+  attempt();
 }
 
 function broadcast() {
@@ -332,13 +419,13 @@ function wireReader(root, onCode) {
 
 async function lanHostAdd() {
   const pending = await N.manualHostOffer();
-  app.lobby.pending = pending;
+  if (app.lobby) app.lobby.pending = pending;
   modal(`<h3>Legg til spiller</h3><p>1. La gjesten skanne denne invitasjonen:</p>${codeBox(pending.code)}
     <p>2. Skann eller lim inn svarkoden fra gjesten:</p>${readerBox()}<button data-a="close">Avbryt</button>`, (m, close) => {
     const stopCam = wireReader(m, async (code) => {
       try {
         const conn = await withTimeout(pending.complete(code), 15000, 'Fikk ikke kontakt. Er dere på samme nettverk?');
-        app.lobby.pending = null;
+        if (app.lobby) app.lobby.pending = null;
         stopCam(); close();
         onGuest(conn);
         toast('Spiller koblet til!');
@@ -363,6 +450,7 @@ function lanGuest() {
       const { code: ans, opened } = await N.manualGuestAnswer(code);
       $('#answer').innerHTML = `<p>2. Vis denne svarkoden til verten:</p>${codeBox(ans)}<p class="muted">Venter på verten…</p>`;
       const conn = await opened;
+      app.code = null;
       connectedToHost(conn);
     } catch (err) { toast(err.message || 'Ugyldig kode.'); }
   });
@@ -382,7 +470,7 @@ function joinScreen(code = '') {
       const c = $('[name=code]').value.trim().toUpperCase();
       if (c.length < 4) return toast('Skriv inn romkoden.');
       $('#st').textContent = 'Kobler til…';
-      try { connectedToHost(await N.joinOnline(c)); }
+      try { app.code = c; connectedToHost(await N.joinOnline(c)); }
       catch (err) { $('#st').textContent = err.message || String(err); }
     }
   };
@@ -393,7 +481,13 @@ function connectedToHost(conn) {
   localStorage.setItem(NAME, name);
   app.mode = 'client';
   app.host = conn;
+  app.lastMsg = Date.now();
+  app.reconnecting = false;
+  $('.lost')?.remove();
+  if (app.code) localStorage.setItem(JOINED, JSON.stringify({ code: app.code, at: Date.now() }));
+  startPing();
   conn.onMessage((m) => {
+    app.lastMsg = Date.now();
     if (m.t === 'lobby') screen(`<div class="page"><h2>Koblet til!</h2><p>Venter på at verten starter spillet…</p><button data-a="back">Forlat</button></div>`);
     if (m.t === 'welcome') app.me = m.pid;
     if (m.t === 'err') toast(m.msg, 5000);
@@ -403,21 +497,71 @@ function connectedToHost(conn) {
       if (first || !$('#board')) gameScreen(); else refresh();
     }
   });
-  conn.onClose(() => { toast('Mistet forbindelsen til verten.', 6000); });
+  conn.onClose(() => { if (app.host === conn) lostHost(); });
   conn.send({ t: 'hello', name, cid: CID });
   $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) home(); };
 }
 
+// Klient: mistet verten – prøv automatisk igjen med samme romkode
+function lostHost() {
+  if (app.reconnecting || app.mode !== 'client') return;
+  app.reconnecting = true;
+  try { app.host?.close(); } catch (e) { /* */ }
+  app.host = null;
+  if (!app.code) { // lokalt nett: må skanne ny kode
+    banner('Mistet forbindelsen til verten. Be verten trykke ☰ → «Koble til spiller», og skann koden på nytt.', [['lan', 'Skann ny kode'], ['home', 'Til menyen']]);
+    return;
+  }
+  let tries = 0;
+  const attempt = async () => {
+    if (app.mode !== 'client' || !app.reconnecting) return;
+    tries++;
+    banner(`Mistet forbindelsen. Kobler til rom ${esc(app.code)} igjen… (forsøk ${tries})`, [['home', 'Til menyen']]);
+    try { connectedToHost(await N.joinOnline(app.code)); toast('Tilkoblet igjen!'); }
+    catch (e) { app.retryT = setTimeout(attempt, Math.min(10000, 2000 * tries)); }
+  };
+  attempt();
+}
+
+function banner(html, btns) {
+  let el = $('.lost');
+  if (!el) { el = document.createElement('div'); el.className = 'lost'; document.body.appendChild(el); }
+  el.innerHTML = `<div>${html}</div>${btns.map(([a, l]) => `<button data-lost="${a}">${l}</button>`).join('')}`;
+  el.onclick = (e) => {
+    const a = e.target.closest('[data-lost]')?.dataset.lost;
+    if (a === 'home') { el.remove(); localStorage.removeItem(JOINED); home(); }
+    if (a === 'lan') { el.remove(); const st = app.state; lanGuest(); app.state = st; }
+  };
+}
+
+function rejoinGame(code) {
+  leaveNet();
+  app.code = code;
+  screen(`<div class="page"><h2>Kobler til rom ${esc(code)} igjen…</h2><p class="muted" id="st">Venter på verten.</p><button data-a="back">Avbryt</button></div>`);
+  let tries = 0, stop = false;
+  $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) { stop = true; localStorage.removeItem(JOINED); home(); } };
+  const attempt = async () => {
+    if (stop) return;
+    tries++;
+    try { connectedToHost(await N.joinOnline(code)); }
+    catch (e) {
+      if ($('#st')) $('#st').textContent = `${e.message || e} Prøver igjen… (forsøk ${tries})`;
+      app.retryT = setTimeout(attempt, Math.min(10000, 2000 * tries));
+    }
+  };
+  attempt();
+}
+
 // ================= Handlinger =================
-function dispatch(a, fromEntry) {
+function dispatch(a, fromEntry, quiet) {
   if (app.mode === 'client') { app.host?.send({ t: 'act', a }); return; }
   const r = E.apply(app.state, a);
   if (r.error) {
-    if (fromEntry) fromEntry.conn?.send({ t: 'err', msg: r.error }); else toast(r.error);
+    if (fromEntry) fromEntry.conn?.send({ t: 'err', msg: r.error }); else if (!quiet) toast(r.error); else console.warn('AI:', r.error, a);
     return;
   }
   app.state = r.state;
-  if (app.mode === 'host') broadcast();
+  if (app.mode === 'host') { broadcast(); saveHost(); }
   save();
   refresh();
 }
@@ -426,10 +570,13 @@ function dispatch(a, fromEntry) {
 function viewer() {
   const s = app.state;
   if (app.mode !== 'local') return app.me;
-  if (s.phase === 'discard') return +Object.keys(s.discard)[0];
-  return E.currentActor(s);
+  let p = E.currentActor(s);
+  if (s.phase === 'discard') { const h = Object.keys(s.discard).map(Number).find((q) => !AI.isAi(s, q)); if (h !== undefined) p = h; }
+  if (AI.isAi(s, p)) p = app.lastHuman ?? s.players.findIndex((x) => !x.ai);
+  app.lastHuman = p;
+  return p;
 }
-const mine = (pid) => app.mode === 'local' || pid === app.me;
+const mine = (pid) => !(app.state && AI.isAi(app.state, pid)) && (app.mode === 'local' || pid === app.me);
 
 // ================= Spillskjerm =================
 function gameScreen() {
@@ -437,13 +584,38 @@ function gameScreen() {
   $('#app').innerHTML = `<div class="game">
     <div class="boardwrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
       <button class="menubtn" data-a="menu" title="Meny">☰</button>
-      <div class="zoom"><button data-z="1.25">＋</button><button data-z="0.8">－</button><button data-z="0">⟲</button></div></div>
+      <div class="zoom"><button data-z="1.25">＋</button><button data-z="0.8">－</button><button data-z="0">⟲</button></div>
+      <div id="costcard" class="${localStorage.getItem('fjordheim-cost') === '0' ? 'closed' : ''}"><div class="cchead" data-a="togglecost">💰 Byggekostnader</div>
+        <table>${[['path', 'Sti', '0'], ['farm', 'Gård', '1'], ['town', 'Borg', '2'], ['card', 'Sagakort', '?'], ...(app.state.opts.sea ? [['ship', 'Skip', '0']] : [])].map(([k, n, vp]) => `<tr><th>${n}<small>${vp === '?' ? '' : vp + ' p'}</small></th><td>${Object.entries(E.COST[k]).map(([r, c]) => `<span title="${RES_NAME[r]}">${RES_ICON[r].repeat(c)}</span>`).join('')}</td></tr>`).join('')}</table>
+        <div class="deck">📜 Sagakort igjen: <b class="deckn">${app.state.deck.length}</b></div></div></div>
     <aside class="panel" id="panel"></aside></div>`;
   $('#board').addEventListener('click', onBoardClick);
   setupZoom($('.boardwrap'), $('#board'));
   $('#app').onclick = onPanelClick;
   refresh();
 }
+
+// husk forrige ressurser for å vise «+N» og gul blink
+const gains = {}; // pid -> {res: {r: {n, until}}, total: {n, until}}
+let prevRes = null, prevGame = null;
+function trackGains(s) {
+  const now = Date.now();
+  if (prevRes && prevGame === s.players.map((p) => p.name).join()) {
+    s.players.forEach((p, i) => {
+      const g = (gains[i] ||= { res: {}, total: null });
+      let tot = 0;
+      for (const r of RES) {
+        const d = p.res[r] - (prevRes[i]?.[r] ?? p.res[r]);
+        if (d > 0) { g.res[r] = { n: d, until: now + 2500 }; tot += d; }
+      }
+      if (tot > 0) g.total = { n: tot, until: now + 2500 };
+    });
+  }
+  prevRes = s.players.map((p) => ({ ...p.res }));
+  prevGame = s.players.map((p) => p.name).join();
+}
+const gainDelay = (pid, r) => { const g = gains[pid] && (r ? gains[pid].res[r] : gains[pid].total); return g ? `style="animation-delay:-${Math.max(0, 2500 - (g.until - Date.now()))}ms"` : ''; };
+const gainOf = (pid, r) => { const g = gains[pid] && (r ? gains[pid].res[r] : gains[pid].total); return g && g.until > Date.now() ? g.n : 0; };
 
 let lastLogLen = 0;
 let lastTurnKey = '';
@@ -464,6 +636,9 @@ function refresh() {
   if (mode === 'farm' || mode === 'town') hl.verts = E.validSpots(s, act, mode);
   if (mode === 'path' || mode === 'ship') hl.edges = E.validSpots(s, act, mode);
   if (mode === 'troll') hl.tiles = E.validSpots(s, act, 'troll');
+  hl.me = app.mode === 'local' ? 0 : app.me;
+  const ci = $('#costcard .deckn'); if (ci) ci.textContent = s.deck.length;
+  trackGains(s);
   renderBoard($('#board'), s, hl);
   $('#panel').innerHTML = panelHtml(s, v, act, myTurn, mode);
   const lg = $('.log');
@@ -472,10 +647,33 @@ function refresh() {
   dialogs(s, v, act, myTurn);
   // hotseat: skjul hånden ved bytte av spiller
   const key = s.phase === 'setup' ? 'setup' : s.turn + ':' + s.round;
-  if (app.mode === 'local' && key !== lastTurnKey && s.phase !== 'setup' && s.phase !== 'over' && s.players.length > 1) {
+  if (app.mode === 'local' && key !== lastTurnKey && s.phase !== 'setup' && s.phase !== 'over' && s.players.filter((x) => !x.ai).length > 1 && !s.players[s.turn].ai) {
     if (lastTurnKey) passDevice(s.players[s.turn]);
   }
   lastTurnKey = key;
+  scheduleAi();
+}
+
+// Datamaskinspillere kjøres av verten (eller denne enheten i lokalt spill)
+const aiMemo = {};
+let aiTimer = null;
+function scheduleAi() {
+  clearTimeout(aiTimer);
+  if (!app.state || (app.mode !== 'local' && app.mode !== 'host')) return;
+  if (!app.state.players.some((p) => p.ai)) return;
+  let d;
+  try { d = AI.decide(app.state, aiMemo); } catch (e) { console.error(e); return; }
+  if (!d) return;
+  const fast = ['discard', 'respond', 'build'].includes(d.a?.type) && app.state.phase === 'setup';
+  aiTimer = setTimeout(() => {
+    if (d.wait) return scheduleAi();
+    const before = app.state;
+    dispatch(d.a, null, true);
+    if (app.state === before) { // ugyldig – avslutt turen for å unngå at spillet stopper
+      const p = d.a.pid;
+      if (app.state.phase === 'main' && E.currentActor(app.state) === p) dispatch({ type: 'endTurn', pid: p });
+    }
+  }, d.wait || (fast ? 350 : 750));
 }
 
 function passDevice(pl) {
@@ -507,12 +705,12 @@ function panelHtml(s, v, act, myTurn, mode) {
     const nres = E.resCount(p.res);
     const ncards = p.cards.length + p.fresh.length;
     return `<div class="pl ${i === act ? 'active' : ''}"><span class="dot" style="background:${p.color}"></span>
-      <span class="nm">${esc(p.name)}${i === v && app.mode !== 'local' ? ' (deg)' : ''}</span>
-      <span class="st" title="Ærespoeng">⭐${pts}</span><span class="st" title="Ressurskort">🂠${nres}</span><span class="st" title="Sagakort">📜${ncards}</span><span class="st" title="Skjoldmøyer">🛡${p.shields}</span>
+      <span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}${i === v && app.mode !== 'local' ? ' (deg)' : ''}</span>
+      <span class="st" title="Ærespoeng">⭐${pts}</span><span class="st ${gainOf(i) ? 'gainp' : ''}" title="Ressurskort">🂠${nres}${gainOf(i) ? ` <i class="plus2" ${gainDelay(i)}>+${gainOf(i)}</i>` : ''}</span><span class="st" title="Sagakort">📜${ncards}</span><span class="st" title="Skjoldmøyer">🛡${p.shields}</span>
       ${s.longest.p === i ? '<span class="badge" title="Lengste ferdsel">🛤</span>' : ''}${s.army.p === i ? '<span class="badge" title="Sterkeste skjoldborg">⚔</span>' : ''}</div>`;
   }).join('');
   const canAct = myTurn && s.phase === 'main';
-  const res = RES.map((r) => `<div class="res r-${r}"><span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`).join('');
+  const res = RES.map((r) => { const g = gainOf(v, r); return `<div class="res r-${r} ${g ? 'gain' : ''}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}<span>${RES_ICON[r]}</span><b>${me.res[r]}</b><small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
@@ -550,20 +748,25 @@ function tradeHtml(s, v) {
   const t = s.trade;
   if (!t) return '';
   const from = s.players[t.from];
-  const f = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([r, n]) => `${n}${RES_ICON[r]}`).join(' ');
-  let body = `<div class="trade"><b>${esc(from.name)}</b> gir ${f(t.give)} og vil ha ${f(t.get)}.<div class="tbtns">`;
-  if (mine(t.from)) {
-    body += t.ok.map((p) => `<button class="primary" data-confirm="${p}">Handle med ${esc(s.players[p].name)}</button>`).join('');
-    body += `<button data-a="canceltrade">Trekk tilbud</button>`;
-    const waiting = s.players.map((_, i) => i).filter((i) => i !== t.from && !t.ok.includes(i) && !t.no.includes(i));
-    if (waiting.length) body += `<span class="muted small">Venter på: ${waiting.map((i) => esc(s.players[i].name)).join(', ')}</span>`;
-  }
+  const f = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([r, n]) => `${n} ${RES_ICON[r]}`).join(' ');
+  const proposer = mine(t.from);
+  let body = `<div class="trade"><div class="thead"><b>${esc(from.name)}</b> vil ha <span class="tw">${f(t.get)}</span> og gir <span class="tg">${f(t.give)}</span></div><div class="tlist">`;
   s.players.forEach((p, i) => {
-    if (i === t.from || !mine(i)) return;
-    const st = t.ok.includes(i) ? '✔ godtatt' : t.no.includes(i) ? '✖ avslått' : '';
-    body += `<span class="resp">${app.mode === 'local' ? esc(p.name) + ':' : ''} <button data-respond="${i}:1">Godta</button><button data-respond="${i}:0">Avslå</button> ${st}</span>`;
+    if (i === t.from) return;
+    const ok = t.ok.includes(i), no = t.no.includes(i);
+    const cls = ok ? 'yes' : no ? 'no' : 'wait';
+    const label = ok ? '✔ Godtatt' : no ? '✖ Avslått' : '⏳ Venter på svar';
+    let btns = '';
+    if (proposer && ok) btns += `<button class="primary" data-confirm="${i}">Inngå avtale</button>`;
+    if (mine(i) && !(app.mode === 'local' && proposer && false)) {
+      const canPay = Object.entries(t.get).every(([r, n]) => p.res[r] >= n);
+      btns += `<button class="tiny ${ok ? 'on' : ''}" data-respond="${i}:1" ${canPay ? '' : 'disabled title="Du har ikke nok"'}>Godta</button><button class="tiny ${no ? 'on' : ''}" data-respond="${i}:0">Avslå</button>`;
+    }
+    body += `<div class="trow ${cls}"><span class="dot" style="background:${p.color}"></span><span class="tn">${esc(p.name)}</span><span class="tst">${label}</span>${btns}</div>`;
   });
-  return body + '</div></div>';
+  body += '</div>';
+  if (proposer) body += `<button data-a="canceltrade">Trekk tilbud</button>`;
+  return body + '</div>';
 }
 
 let dialogKey = '';
@@ -581,7 +784,7 @@ function dialogs(s, v, act, myTurn) {
     const w = s.players[s.winner];
     modal(`<h2>🏆 ${esc(w.name)} vinner!</h2><ul>${s.players.map((p, i) => `<li>${esc(p.name)}: ${E.points(s, i)} poeng</li>`).join('')}</ul><button class="primary" data-a="home">Til hovedmenyen</button>`, (m, close, wrap) => {
       wrap.classList.add('auto');
-      m.onclick = (e) => { if (e.target.closest('[data-a=home]')) { if (app.mode === 'local') localStorage.removeItem(SAVE); home(); } };
+      m.onclick = (e) => { if (e.target.closest('[data-a=home]')) { localStorage.removeItem(SAVE); localStorage.removeItem(JOINED); localStorage.removeItem(HOSTED); home(); } };
     });
   } else if (key.startsWith('discard')) {
     const p = Object.keys(s.discard).map(Number).find((p) => mine(p));
@@ -687,6 +890,7 @@ function onPanelClick(e) {
     case 'trade': return tradeDialog(act);
     case 'hide': app.hideHand = !app.hideHand; return refresh();
     case 'menu': return gameMenu();
+    case 'togglecost': { const c = $('#costcard'); c.classList.toggle('closed'); localStorage.setItem('fjordheim-cost', c.classList.contains('closed') ? '0' : '1'); return; }
   }
 }
 
@@ -722,8 +926,8 @@ function tradeDialog(pid) {
         const rate = E.bankRate(st, pid, r);
         return `<div class="brow"><span>${rate} ${RES_ICON[r]} →</span>${RES.filter((x) => x !== r).map((x) => `<button class="tiny" data-bank="${r}:${x}" ${pl.res[r] >= rate ? '' : 'disabled'}>${RES_ICON[x]}</button>`).join('')}</div>`;
       }).join('')}</div>`;
-      $('.offer', m).innerHTML = `<div class="cols"><div><b>Du gir</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]} (${pl.res[r]})</span><button data-g="${r}:-1">−</button><b>${give[r]}</b><button data-g="${r}:1">+</button></div>`).join('')}</div>
-        <div><b>Du vil ha</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]}</span><button data-w="${r}:-1">−</button><b>${get[r]}</b><button data-w="${r}:1">+</button></div>`).join('')}</div></div>`;
+      $('.offer', m).innerHTML = `<div class="cols"><div><b>Du vil ha</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]}</span><button data-w="${r}:-1">−</button><b>${get[r]}</b><button data-w="${r}:1">+</button></div>`).join('')}</div>
+        <div><b>Du gir</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]} (${pl.res[r]})</span><button data-g="${r}:-1">−</button><b>${give[r]}</b><button data-g="${r}:1">+</button></div>`).join('')}</div></div>`;
     };
     draw();
     m.onclick = (e) => {
@@ -743,7 +947,9 @@ function tradeDialog(pid) {
 function gameMenu() {
   const s = app.state;
   modal(`<h3>Meny</h3>
-    ${app.mode === 'host' ? `<p class="small">Du er vert. ${app.conns.filter((c) => c.conn).length} gjest(er) tilkoblet.</p>` : ''}
+    ${app.mode === 'host' ? `<p class="small">Du er vert. Tilkoblet: ${app.conns.map((c) => `${esc(c.name)} ${c.conn ? '🟢' : '🔴'}`).join(', ') || 'ingen'}</p>` : ''}
+    ${app.mode !== 'local' && app.code && app.hostKind !== 'lan' ? `<div class="roomcode"><div>Romkode</div><b>${esc(app.code)}</b></div><div class="qr">${N.qrSvg(location.origin + location.pathname + '?join=' + app.code)}</div><p class="small">Mister noen forbindelsen, kobler de til igjen automatisk. Bytter de enhet: skann koden og bruk samme navn. <button class="tiny" data-a="copyjoin">Kopier lenke</button></p>` : ''}
+    ${app.mode === 'host' && app.hostKind === 'lan' ? '<button class="big" data-a="addlan">📶 Koble til spiller på nytt (QR)</button>' : ''}
     <button class="big" data-a="rules">📖 Regler (kostnader)</button>
     <div class="small">${Object.entries(E.COST).map(([k, c]) => `<div><b>${({ path: 'Sti', ship: 'Skip', farm: 'Gård', town: 'Borg', card: 'Sagakort' })[k]}</b>: ${costTxt(c)}</div>`).join('')}</div>
     <button class="big" data-a="quit">🏠 Til hovedmenyen${app.mode === 'local' ? ' (spillet lagres)' : ''}</button>
@@ -751,7 +957,14 @@ function gameMenu() {
     m.onclick = (e) => {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'x') close();
-      if (a === 'quit') { if (app.mode !== 'local' && !confirmLeave()) return; home(); }
+      if (a === 'quit') {
+        if (app.mode !== 'local' && !confirmLeave()) return;
+        if (app.mode === 'client') localStorage.removeItem(JOINED);
+        if (app.mode === 'host') localStorage.removeItem(HOSTED);
+        home();
+      }
+      if (a === 'addlan') { close(); lanHostAdd(); }
+      if (a === 'copyjoin') navigator.clipboard?.writeText(location.origin + location.pathname + '?join=' + app.code).then(() => toast('Lenken er kopiert.'));
       if (a === 'rules') { close(); modal(`<div class="rules">${rulesShort()}</div><button data-a="x">Lukk</button>`, (mm, cl) => (mm.onclick = (ev) => ev.target.closest('[data-a=x]') && cl())); }
     };
   });
@@ -769,5 +982,9 @@ if ('serviceWorker' in navigator) {
 const params = new URLSearchParams(location.search);
 if (params.get('join')) {
   history.replaceState(null, '', location.pathname);
-  joinScreen(params.get('join'));
-} else home();
+  const c = params.get('join').toUpperCase();
+  const prev = readJson(JOINED);
+  if (prev && prev.code === c) rejoinGame(c); else joinScreen(c);
+} else if (readJson(JOINED)) rejoinGame(readJson(JOINED).code);
+else if (readJson(HOSTED)) rehost(readJson(HOSTED));
+else home();

@@ -46,7 +46,7 @@ const randomCard = (res) => {
 };
 const d6 = () => 1 + Math.floor(Math.random() * 6);
 
-export function newGame({ names, sea = false, events = false, vp }) {
+export function newGame({ names, sea = false, events = false, vp, ai = [] }) {
   const n = names.length;
   const board = generateBoard({ players: n, sea });
   const deck = shuffle(Object.entries(DECK).flatMap(([k, c]) => Array(c).fill(k)));
@@ -55,7 +55,7 @@ export function newGame({ names, sea = false, events = false, vp }) {
     v: 1,
     opts: { players: n, sea, events, vp: vp || (sea ? 12 : 10) },
     players: names.map((name, i) => ({
-      name, color: COLORS[i], res: emptyRes(), cards: [], fresh: [], shields: 0,
+      name, ai: ai[i] || null, color: COLORS[i], res: emptyRes(), cards: [], fresh: [], shields: 0,
       left: { ...PIECES },
     })),
     tiles: board.tiles, harbours: board.harbours, troll: board.troll, fogNums: board.fogNums,

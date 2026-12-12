@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test spillmotoren
-        run: node tests/sim.mjs
+        run: node tests/sim.mjs && node tests/ai.mjs
       - name: Lag nettstedmappe
         run: |
           mkdir _site
