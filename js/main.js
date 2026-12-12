@@ -1272,12 +1272,17 @@ function tradeDialog(pid) {
     <button class="primary" data-a="offer">Send tilbud</button> <button data-a="x">Lukk</button>`, (m, close) => {
     const draw = () => {
       const st = app.state, pl = st.players[pid];
+      // bank: «4× tømmer ➜» og så ressursene du kan få
       $('.bank', m).innerHTML = `<div class="banktable">${RES.map((r) => {
         const rate = E.bankRate(st, pid, r);
-        return `<div class="brow"><span>${rate} ${RES_ICON[r]} →</span>${RES.filter((x) => x !== r).map((x) => `<button class="tiny" data-bank="${r}:${x}" ${pl.res[r] >= rate ? '' : 'disabled'}>${RES_ICON[x]}</button>`).join('')}</div>`;
+        const ok = pl.res[r] >= rate;
+        return `<div class="brow ${ok ? '' : 'off'}"><span class="bgive"><b>${rate}×</b> ${RES_ICON[r]} <small>${RES_NAME[r]} (har ${pl.res[r]})</small></span><span class="barrow">➜</span>
+          <span class="bgets">${RES.filter((x) => x !== r).map((x) => `<button class="bget" data-bank="${r}:${x}" ${ok ? '' : 'disabled'} title="Få 1 ${RES_NAME[x].toLowerCase()}">1 ${RES_ICON[x]}</button>`).join('')}</span></div>`;
       }).join('')}</div>`;
-      $('.offer', m).innerHTML = `<div class="cols"><div><b>Du vil ha</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]}</span><button data-w="${r}:-1">−</button><b>${get[r]}</b><button data-w="${r}:1">+</button></div>`).join('')}</div>
-        <div><b>Du gir</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]} (${pl.res[r]})</span><button data-g="${r}:-1">−</button><b>${give[r]}</b><button data-g="${r}:1">+</button></div>`).join('')}</div></div>`;
+      // spillere: «vil ha» har bare +, «gir» har bare − (trykk på tallet for å nullstille)
+      $('.offer', m).innerHTML = `<div class="cols"><div><b>Du vil ha</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]} ${RES_NAME[r]}</span><b class="cnt in ${get[r] ? '' : 'zero'}" data-wz="${r}" title="Trykk for å nullstille">${get[r] ? '+' + get[r] : '0'}</b><button class="pm pplus" data-w="${r}:1">+</button></div>`).join('')}</div>
+        <div><b>Du gir</b>${RES.map((r) => `<div class="pick"><span>${RES_ICON[r]} <small>(har ${pl.res[r]})</small></span><b class="cnt out ${give[r] ? '' : 'zero'}" data-gz="${r}" title="Trykk for å nullstille">${give[r] ? '−' + give[r] : '0'}</b><button class="pm pminus" data-g="${r}:1" ${give[r] < pl.res[r] ? '' : 'disabled'}>−</button></div>`).join('')}</div></div>
+        <p class="small muted">Trykk på et tall for å sette det tilbake til 0.</p>`;
     };
     draw();
     m.onclick = (e) => {
@@ -1285,6 +1290,10 @@ function tradeDialog(pid) {
       if (b) { const [g, w] = b.split(':'); dispatch({ type: 'bankTrade', pid, give: g, get: w }); setTimeout(draw, 300); }
       const g = e.target.closest('[data-g]')?.dataset.g;
       if (g) { const [r, x] = g.split(':'); give[r] = Math.max(0, Math.min(app.state.players[pid].res[r], give[r] + +x)); draw(); }
+      const wz = e.target.closest('[data-wz]')?.dataset.wz;
+      if (wz) { get[wz] = 0; draw(); }
+      const gz = e.target.closest('[data-gz]')?.dataset.gz;
+      if (gz) { give[gz] = 0; draw(); }
       const w = e.target.closest('[data-w]')?.dataset.w;
       if (w) { const [r, x] = w.split(':'); get[r] = Math.max(0, get[r] + +x); draw(); }
       if (e.target.closest('[data-a=offer]')) { close(); dispatch({ type: 'offer', pid, give, get }); }
