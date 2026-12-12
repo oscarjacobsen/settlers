@@ -972,8 +972,32 @@ function rulesShort() {
 }
 
 // ================= Oppstart =================
+// Automatisk oppdatering: se etter ny versjon ved oppstart, når appen åpnes igjen og hvert 10. minutt.
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    // i et lokalt spill eller i menyen er det trygt å laste på nytt (spillet er lagret / kobler til igjen)
+    const inNetGame = (app.mode === 'host' || app.mode === 'client') && app.state;
+    if (!inNetGame) location.reload();
+    else {
+      const el = document.createElement('div');
+      el.className = 'lost update';
+      el.innerHTML = '<div>En ny versjon av spillet er klar.</div><button data-u="1">Oppdater nå</button><button data-u="0">Senere</button>';
+      el.onclick = (e) => { const u = e.target.closest('[data-u]')?.dataset.u; if (u === '1') location.reload(); if (u === '0') el.remove(); };
+      document.body.appendChild(el);
+    }
+  });
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 10 * 60 * 1000);
+    } catch (e) { /* offline eller ikke støttet */ }
+  });
 }
 const params = new URLSearchParams(location.search);
 if (params.get('join')) {

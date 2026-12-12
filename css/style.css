@@ -134,3 +134,4 @@ line.spot { stroke: rgba(255, 226, 122, .7); stroke-width: 12; stroke-linecap: r
 #costcard.closed table, #costcard.closed .deck { display: none; }
 .addai { margin: .4em 0; }
 select.kind { margin-left: .3em; }
+.lost.update { background: #1f5a32; }
