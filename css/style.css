@@ -135,3 +135,6 @@ line.spot { stroke: rgba(255, 226, 122, .7); stroke-width: 12; stroke-linecap: r
 .addai { margin: .4em 0; }
 select.kind { margin-left: .3em; }
 .lost.update { background: #1f5a32; }
+
+.kbd { display: inline-block; border: 1px solid #5a7a94; border-radius: 5px; padding: 0 .35em; background: #0c1c29; }
+button.install { background: #2a6a3a; border-color: #3f8f52; }

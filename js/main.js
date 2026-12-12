@@ -55,7 +55,40 @@ function screen(html) {
 }
 
 let installEvt = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; const b = $('#install'); if (b) b.hidden = false; });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Fjordheim er installert! Du finner den blant appene dine.', 5000); document.querySelectorAll('[data-a=install]').forEach((b) => b.remove()); });
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const APP_VERSION = document.querySelector('meta[name=app-version]')?.content || 'dev';
+
+async function installApp() {
+  if (installEvt) {
+    installEvt.prompt();
+    const r = await installEvt.userChoice.catch(() => null);
+    installEvt = null;
+    if (r && r.outcome === 'accepted') return;
+    return;
+  }
+  const ua = navigator.userAgent;
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const firefox = /Firefox|FxiOS/.test(ua);
+  const samsung = /SamsungBrowser/.test(ua);
+  const mac = /Macintosh/.test(ua) && !ios;
+  const safari = /Safari/.test(ua) && !/Chrome|CriOS|Edg|FxiOS|Firefox/.test(ua);
+  let steps;
+  if (ios) steps = `<ol><li>Trykk på <b>Del</b>-knappen <span class="kbd">⬆︎</span> nederst (eller øverst) i Safari.</li><li>Rull ned og velg <b>«Legg til på Hjem-skjerm»</b>.</li><li>Trykk <b>Legg til</b>.</li></ol><p class="small muted">På iPhone og iPad må dette gjøres i Safari. Bruker du Chrome, trykk på del-ikonet i adressefeltet og velg «Legg til på Hjem-skjerm».</p>`;
+  else if (samsung) steps = `<ol><li>Trykk på menyen <span class="kbd">≡</span> nederst.</li><li>Velg <b>«Legg til side på»</b> → <b>«Startskjerm»</b>.</li></ol>`;
+  else if (android && firefox) steps = `<ol><li>Trykk på menyen <span class="kbd">⋮</span>.</li><li>Velg <b>«Installer»</b> eller <b>«Legg til på startskjermen»</b>.</li></ol>`;
+  else if (android) steps = `<ol><li>Trykk på menyen <span class="kbd">⋮</span> øverst til høyre.</li><li>Velg <b>«Installer app»</b> eller <b>«Legg til på startskjermen»</b>.</li></ol>`;
+  else if (mac && safari) steps = `<ol><li>Velg <b>Arkiv</b> (File) i menylinjen.</li><li>Velg <b>«Legg til i Dock»</b>.</li></ol>`;
+  else if (firefox) steps = `<p>Firefox på PC kan ikke installere nettapper. Åpne siden i <b>Chrome</b> eller <b>Edge</b>, så dukker installeringen opp her.</p>`;
+  else steps = `<ol><li>Se etter installer-ikonet <span class="kbd">⊕</span> til høyre i adressefeltet,</li><li>eller åpne menyen <span class="kbd">⋮</span> og velg <b>«Installer Fjordheim»</b> / «Lagre og del» → «Installer side som app».</li></ol>`;
+  modal(`<h3>⬇ Installer Fjordheim</h3><p>Som app starter spillet fra hjemskjermen og virker helt uten internett.</p>${steps}<button class="primary" data-a="x">OK</button>`, (m, close) => (m.onclick = (e) => { if (e.target.closest('[data-a=x]')) close(); }));
+}
+
+function installButton(cls = 'big') {
+  return isInstalled() ? '' : `<button class="${cls}" data-a="install">⬇ Installer som app</button>`;
+}
 
 function home() {
   leaveNet();
@@ -69,14 +102,15 @@ function home() {
       ${rejoin ? `<button class="big primary" data-a="rejoin">🔄 Koble til igjen (rom ${esc(rejoin.code)})</button>` : ''}
       ${hosted ? `<button class="big primary" data-a="rehost">🔄 Fortsett som vert (${hosted.kind === 'online' ? 'rom ' + esc(hosted.code) : 'lokalt nett'})</button>` : ''}
       ${saved ? '<button class="big primary" data-a="resume">▶ Fortsett spillet på denne enheten</button>' : ''}
+      ${installButton('big install')}
       <button class="big ${saved ? '' : 'primary'}" data-a="local">👥 Spill på denne enheten</button>
       <button class="big" data-a="host">🌐 Start nettspill</button>
       <button class="big" data-a="join">🔗 Bli med i nettspill</button>
       <button class="big" data-a="lan">📶 Lokalt nett uten internett</button>
       <button data-a="rules">📖 Regler</button>
-      <button id="install" data-a="install" ${installEvt ? '' : 'hidden'}>⬇ Installer som app</button>
+      <button data-a="checkupdate">🔄 Se etter oppdatering</button>
     </div>
-    <p class="small muted">Fungerer offline når siden er lastet én gang. Installer via nettleserens meny («Legg til på startskjerm») hvis knappen ikke vises.</p>
+    <p class="small muted">Fungerer offline når siden er lastet én gang. Versjon ${esc(APP_VERSION)}${isInstalled() ? ' · installert app' : ''}</p>
   </div>`);
   $('#app').onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
@@ -88,7 +122,8 @@ function home() {
     if (a === 'lan') lanChoice();
     if (a === 'join') joinScreen();
     if (a === 'rules') rules();
-    if (a === 'install' && installEvt) { installEvt.prompt(); installEvt = null; e.target.hidden = true; }
+    if (a === 'install') installApp();
+    if (a === 'checkupdate') checkForUpdate(true);
   };
 }
 
@@ -947,6 +982,8 @@ function gameMenu() {
     ${app.mode !== 'local' && app.code && app.hostKind !== 'lan' ? `<div class="roomcode"><div>Romkode</div><b>${esc(app.code)}</b></div><div class="qr">${N.qrSvg(location.origin + location.pathname + '?join=' + app.code)}</div><p class="small">Mister noen forbindelsen, kobler de til igjen automatisk. Bytter de enhet: skann koden og bruk samme navn. <button class="tiny" data-a="copyjoin">Kopier lenke</button></p>` : ''}
     ${app.mode === 'host' && app.hostKind === 'lan' ? '<button class="big" data-a="addlan">📶 Koble til spiller på nytt (QR)</button>' : ''}
     <button class="big" data-a="rules">📖 Regler (kostnader)</button>
+    ${installButton()}
+    <button class="big" data-a="checkupdate">🔄 Se etter oppdatering</button>
     <div class="small">${Object.entries(E.COST).map(([k, c]) => `<div><b>${({ path: 'Sti', ship: 'Skip', farm: 'Gård', town: 'Borg', card: 'Sagakort' })[k]}</b>: ${costTxt(c)}</div>`).join('')}</div>
     <button class="big" data-a="quit">🏠 Til hovedmenyen${app.mode === 'local' ? ' (spillet lagres)' : ''}</button>
     <button data-a="x">Lukk</button>`, (m, close) => {
@@ -960,6 +997,8 @@ function gameMenu() {
         home();
       }
       if (a === 'addlan') { close(); lanHostAdd(); }
+      if (a === 'install') { close(); installApp(); }
+      if (a === 'checkupdate') { close(); checkForUpdate(true); }
       if (a === 'copyjoin') navigator.clipboard?.writeText(location.origin + location.pathname + '?join=' + app.code).then(() => toast('Lenken er kopiert.'));
       if (a === 'rules') { close(); modal(`<div class="rules">${rulesShort()}</div><button data-a="x">Lukk</button>`, (mm, cl) => (mm.onclick = (ev) => ev.target.closest('[data-a=x]') && cl())); }
     };
@@ -972,30 +1011,53 @@ function rulesShort() {
 }
 
 // ================= Oppstart =================
-// Automatisk oppdatering: se etter ny versjon ved oppstart, når appen åpnes igjen og hvert 10. minutt.
+// Oppdateringer: ny versjon lastes ned i bakgrunnen. I menyen tas den i bruk med en gang,
+// ellers får brukeren valget «Oppdater nå» (spillet er lagret / kobler til igjen).
+let swReg = null, waitingWorker = null, userAsked = false;
+function inGame() { return !!(app.state && $('#board')); }
+function applyUpdate() {
+  if (!waitingWorker) return location.reload();
+  waitingWorker.postMessage('skipWaiting');
+}
+function updateReady(worker) {
+  waitingWorker = worker;
+  if (!inGame() && !userAsked && !document.querySelector('.modal-wrap')) return applyUpdate();
+  if (document.querySelector('.lost.update')) return;
+  const el = document.createElement('div');
+  el.className = 'lost update';
+  el.innerHTML = `<div>🎉 En ny versjon av Fjordheim er klar.${app.mode === 'local' ? ' Spillet ditt er lagret.' : ''}</div><button class="primary" data-u="1">Oppdater nå</button><button data-u="0">Senere</button>`;
+  el.onclick = (e) => { const u = e.target.closest('[data-u]')?.dataset.u; if (u === '1') applyUpdate(); if (u === '0') el.remove(); };
+  document.body.appendChild(el);
+}
+function watchReg(reg) {
+  if (reg.waiting && navigator.serviceWorker.controller) updateReady(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const w = reg.installing;
+    w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) updateReady(w); });
+  });
+}
+async function checkForUpdate(manual) {
+  if (!swReg) { if (manual) toast('Oppdateringer er ikke tilgjengelige i denne nettleseren.'); return; }
+  if (manual && !navigator.onLine) return toast('Du er offline. Koble til internett for å se etter oppdatering.');
+  userAsked = manual;
+  try { await swReg.update(); } catch (e) { if (manual) toast('Fikk ikke kontakt med serveren.'); return; }
+  if (manual) setTimeout(() => { if (!waitingWorker && !swReg.installing) toast(`Du har nyeste versjon (${APP_VERSION}).`); }, 2500);
+}
 if ('serviceWorker' in navigator) {
-  const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return;
     reloading = true;
-    // i et lokalt spill eller i menyen er det trygt å laste på nytt (spillet er lagret / kobler til igjen)
-    const inNetGame = (app.mode === 'host' || app.mode === 'client') && app.state;
-    if (!inNetGame) location.reload();
-    else {
-      const el = document.createElement('div');
-      el.className = 'lost update';
-      el.innerHTML = '<div>En ny versjon av spillet er klar.</div><button data-u="1">Oppdater nå</button><button data-u="0">Senere</button>';
-      el.onclick = (e) => { const u = e.target.closest('[data-u]')?.dataset.u; if (u === '1') location.reload(); if (u === '0') el.remove(); };
-      document.body.appendChild(el);
-    }
+    location.reload();
   });
   window.addEventListener('load', async () => {
     try {
-      const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-      const check = () => reg.update().catch(() => {});
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-      setInterval(check, 10 * 60 * 1000);
+      swReg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+      watchReg(swReg);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(false); });
+      window.addEventListener('online', () => checkForUpdate(false));
+      setInterval(() => checkForUpdate(false), 10 * 60 * 1000);
     } catch (e) { /* offline eller ikke støttet */ }
   });
 }
