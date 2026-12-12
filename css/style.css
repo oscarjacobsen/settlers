@@ -228,3 +228,10 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .tbadge.in { background: #3fd16a; color: #062a10; }
 .tbadge.out { background: #ff4d4d; color: #fff; }
 .hand { padding-bottom: 6px; }
+
+.htrade { display: flex; align-items: center; gap: .35em; flex-wrap: wrap; margin: .2em 0 .45em; padding: .3em .4em; background: #13324a; border: 1px solid #3a6a8a; border-radius: 10px; }
+.htrade span { flex: 1; min-width: 8em; }
+.htrade button { margin: 0; }
+.htrade .accept { background: #2fa84f; border-color: #4fc36a; color: #fff; font-weight: 700; }
+.htrade .decline { background: #8a2f2f; border-color: #b04a4a; color: #fff; font-weight: 700; }
+.htrade .on { outline: 3px solid #ffd84a; }

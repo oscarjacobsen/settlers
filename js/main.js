@@ -881,6 +881,7 @@ function panelHtml(s, v, act, myTurn, mode) {
       ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? 'Sti' : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
     </div>${trade}
     <h4>${esc(me.name)} sin hånd ${app.mode === 'local' ? `<button class="tiny" data-a="hide">${app.hideHand ? 'Vis' : 'Skjul'}</button>` : ''}</h4>
+    ${showHand ? handTradeBar(s, v) : ''}
     ${showHand ? `<div class="hand">${res}</div>` : '<div class="muted">Skjult</div>'}
     <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">
       <div class="dice2">${dieSvg(s.dice?.[0])}${dieSvg(s.dice?.[1])}</div>
@@ -897,6 +898,22 @@ function panelHtml(s, v, act, myTurn, mode) {
     ${showHand ? `<h4>Sagakort</h4><div class="cards">${cardHtml}</div>` : ''}
     <div class="pieces small muted">Brikker igjen: ${me.left.path} stier, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} gårder, ${me.left.town} borger · Mål: ${s.opts.vp} poeng · Sagakort i bunken: ${s.deck.length}</div>
     <h4>Logg</h4><div class="log">${s.log.slice(-40).map((l) => `<div>${esc(l.m)}</div>`).join('')}</div>`;
+}
+
+// knapper for handel rett over hånden (der +/− vises)
+function handTradeBar(s, v) {
+  const t = s.trade;
+  if (!t) return '';
+  if (t.from === v) {
+    const acc = t.ok.map((p) => `<button class="primary" data-confirm="${p}">✔ Avtale med ${esc(s.players[p].name)}</button>`).join('');
+    return `<div class="htrade">${acc || '<span class="muted">Venter på svar…</span>'}<button data-a="canceltrade">Trekk tilbud</button></div>`;
+  }
+  if (!mine(v)) return '';
+  const ok = t.ok.includes(v), no = t.no.includes(v);
+  const canPay = Object.entries(t.get).every(([r, n]) => s.players[v].res[r] >= n);
+  return `<div class="htrade"><span><b>${esc(s.players[t.from].name)}</b> foreslår handel</span>
+    <button class="accept ${ok ? 'on' : ''}" data-respond="${v}:1" ${canPay ? '' : 'disabled title="Du har ikke nok"'}>✔ Aksepter</button>
+    <button class="decline ${no ? 'on' : ''}" data-respond="${v}:0">✖ Avslå</button></div>`;
 }
 
 function tradeHtml(s, v) {
