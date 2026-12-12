@@ -922,7 +922,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   const cards = [...me.cards.map((c) => ({ c, fresh: false })), ...me.fresh.map((c) => ({ c, fresh: true }))];
   const cardHtml = cards.length ? cards.map(({ c, fresh }) => {
     const playable = myTurn && !fresh && !s.played && c !== 'rune' && (s.phase === 'main' || (s.phase === 'roll' && c === 'shield'));
-    return `<button class="card" data-play="${c}" ${playable ? '' : 'disabled'} title="${esc(E.CARDS[c].text)}">${E.CARDS[c].name}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
+    return `<button class="card ${playable ? 'playable' : ''}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="Trykk for å se kortet">${CARD_ICON[c]} ${E.CARDS[c].name}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
   }).join('') : '<span class="muted small">Ingen sagakort</span>';
   const ev = s.event ? `<div class="event"><b>📜 ${E.EVENTS[s.event].name}</b> ${E.EVENTS[s.event].text}</div>` : '';
   const trade = tradeHtml(s, v);
@@ -1135,7 +1135,7 @@ function onPanelClick(e) {
   if (!el) return;
   const d = el.dataset;
   if (d.build) { app.build = app.build === d.build ? null : d.build; refresh(); return; }
-  if (d.play) return playCard(d.play, act);
+  if (d.play) return cardPreview(d.play, d.fresh === '1', act);
   if (d.respond) { const [p, ok] = d.respond.split(':'); return dispatch({ type: 'respond', pid: +p, accept: ok === '1' }); }
   if (d.confirm) return dispatch({ type: 'confirm', pid: s.trade.from, with: +d.confirm });
   switch (d.a) {
@@ -1159,6 +1159,47 @@ function resPicker(title, n, cb) {
       const r = e.target.closest('[data-r]')?.dataset.r;
       if (r) { sel.push(r); $('.chosen', m).textContent = sel.map((x) => RES_NAME[x]).join(' + '); if (sel.length === n) { close(); cb(sel); } }
       if (e.target.closest('[data-a=x]')) close();
+    };
+  });
+}
+
+const CARD_ICON = { shield: '🛡️', rune: '🪨', bridge: '🌉', harvest: '🌾', claim: '⚖️' };
+const CARD_ART = {
+  shield: '<circle cx="60" cy="58" r="34" fill="#8b5a2b" stroke="#3a2410" stroke-width="4"/><circle cx="60" cy="58" r="10" fill="#c9a66b"/><path d="M60 24v68M26 58h68" stroke="#3a2410" stroke-width="3"/>',
+  rune: '<path d="M38 96 L42 30 Q60 14 78 30 L82 96Z" fill="#8a8f94" stroke="#444" stroke-width="3"/><path d="M60 38v44M60 48l-10 8M60 58l10 8M52 76l8-6 8 6" stroke="#c0392b" stroke-width="3.5" fill="none" stroke-linecap="round"/>',
+  bridge: '<path d="M14 80 Q60 30 106 80" stroke="#8b5a2b" stroke-width="7" fill="none"/><path d="M14 80H106" stroke="#5a3b1e" stroke-width="6"/><path d="M30 80V64M45 80V52M60 80V48M75 80V52M90 80V64" stroke="#5a3b1e" stroke-width="4"/><path d="M8 94 Q30 86 60 94 T112 94" stroke="#4f9fb5" stroke-width="5" fill="none"/>',
+  harvest: '', // tegnes i cardPreview
+  claim: '<path d="M60 22V92M36 92h48" stroke="#5a3b1e" stroke-width="5"/><path d="M28 40h64" stroke="#5a3b1e" stroke-width="4"/><path d="M28 40 L16 68h24Z M92 40 L80 68h24Z" fill="#c9a66b" stroke="#5a3b1e" stroke-width="3"/>',
+};
+
+function cardPreview(card, fresh, pid) {
+  const s = app.state;
+  const c = E.CARDS[card];
+  const myTurn = mine(pid) && E.currentActor(s) === pid;
+  let why = '';
+  if (card === 'rune') why = 'Teller automatisk som 1 ærespoeng. Holdes skjult for de andre til spillet er over.';
+  else if (fresh) why = 'Kjøpt denne turen. Kan spilles fra neste tur.';
+  else if (!myTurn) why = 'Kan bare spilles på din egen tur.';
+  else if (s.played) why = 'Du har allerede spilt et sagakort denne turen.';
+  else if (s.phase === 'roll' && card !== 'shield') why = 'Kast terningene først. (Skjoldmøy kan spilles før kastet.)';
+  else if (s.phase !== 'main' && s.phase !== 'roll') why = 'Kan ikke spilles akkurat nå.';
+  const playable = !why;
+  const art = CARD_ART[card];
+  const harvestArt = [0, 1, 2, 3].map((i) => `<ellipse cx="52" cy="${44 + i * 11}" rx="7" ry="4" transform="rotate(-30 52 ${44 + i * 11})"/><ellipse cx="68" cy="${44 + i * 11}" rx="7" ry="4" transform="rotate(30 68 ${44 + i * 11})"/>`).join('');
+  const artSvg = card === 'harvest'
+    ? `<path d="M60 96V36" stroke="#b08f2a" stroke-width="4"/><g fill="#e3c04b">${harvestArt}</g><ellipse cx="60" cy="30" rx="5" ry="8" fill="#e3c04b"/>`
+    : art;
+  modal(`<div class="sagacard">
+      <div class="sc-head">Sagakort</div>
+      <svg viewBox="0 0 120 110" class="sc-art">${artSvg}</svg>
+      <div class="sc-name">${c.name}</div>
+      <div class="sc-text">${c.text}</div>
+    </div>
+    ${why ? `<p class="small muted sc-why">${why}</p>` : ''}
+    <div class="sc-btns">${playable ? '<button class="primary big" data-a="playit">Spill kortet</button>' : ''}<button data-a="x">Lukk</button></div>`, (m, close) => {
+    m.onclick = (e) => {
+      if (e.target.closest('[data-a=x]')) close();
+      if (e.target.closest('[data-a=playit]')) { close(); playCard(card, pid); }
     };
   });
 }
