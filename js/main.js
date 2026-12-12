@@ -659,10 +659,12 @@ function gameScreen() {
   $('#app').innerHTML = `<div class="game">
     <div class="boardwrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
       <button class="menubtn" data-a="menu" title="Meny">☰</button>
+      <div id="confirm" class="confirmbar" hidden></div>
       <div class="zoom"><button data-z="1.25">＋</button><button data-z="0.8">－</button><button data-z="0">⟲</button></div>
       </div>
     <aside class="panel" id="panel"></aside></div>`;
   $('#board').addEventListener('click', onBoardClick);
+  $('#confirm').addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { e.stopPropagation(); confirmPlacement(c === 'ok'); } });
   setupZoom($('.boardwrap'), $('#board'));
   $('#app').onclick = onPanelClick;
   refresh();
@@ -711,6 +713,17 @@ function refresh() {
   if (mode === 'troll') hl.tiles = E.validSpots(s, act, 'troll');
   hl.me = app.mode === 'local' ? 0 : app.me;
   trackGains(s);
+  // foreløpig plassering: vises, men låses først med grønn ✔
+  app.pickMode = mode;
+  const spots = hl.verts || hl.edges || [];
+  if (app.pending && (app.pending.kind !== mode || !spots.includes(app.pending.at))) app.pending = null;
+  if (app.pending) hl.ghost = { ...app.pending, color: s.players[act].color };
+  const cb = $('#confirm');
+  if (cb) {
+    const names = { path: 'stien', ship: 'skipet', farm: 'gården', town: 'borgen' };
+    cb.hidden = !app.pending;
+    cb.innerHTML = app.pending ? `<span>Plassere ${names[app.pending.kind]} her?</span><button class="ok" data-c="ok" title="Lås plasseringen">✔</button><button class="no" data-c="no" title="Avbryt">✖</button>` : '';
+  }
   renderBoard($('#board'), s, hl);
   $('#panel').innerHTML = panelHtml(s, v, act, myTurn, mode);
   const lg = $('.log');
@@ -919,22 +932,28 @@ function setupZoom(wrap, svg) {
   svg.addEventListener('click', (e) => { if (moved > 6) { e.stopPropagation(); e.preventDefault(); moved = 0; } }, true);
 }
 
+function confirmPlacement(ok) {
+  const s = app.state;
+  const p = app.pending;
+  app.pending = null;
+  if (!ok || !p) return refresh();
+  const act = E.currentActor(s);
+  if (s.phase === 'main') app.build = null;
+  dispatch({ type: 'build', pid: act, kind: p.kind, at: p.at });
+}
+
 function onBoardClick(e) {
   if (e.defaultPrevented) return;
   const s = app.state;
   const act = E.currentActor(s);
   if (!mine(act)) return;
   const vEl = e.target.closest('[data-vert]'), eEl = e.target.closest('[data-edge]'), tEl = e.target.closest('.hex.pick');
-  if (vEl) {
-    const at = +vEl.dataset.vert;
-    const kind = s.phase === 'setup' ? 'farm' : app.build;
-    app.build = null;
-    dispatch({ type: 'build', pid: act, kind, at });
-  } else if (eEl) {
-    const at = +eEl.dataset.edge;
-    const kind = app.build === 'ship' ? 'ship' : 'path';
-    if (s.phase !== 'roadbuild') app.build = null;
-    dispatch({ type: 'build', pid: act, kind, at });
+  if (vEl || eEl) {
+    // første trykk viser brikken; brukeren kan trykke andre steder før den låses med ✔
+    const at = +(vEl ? vEl.dataset.vert : eEl.dataset.edge);
+    if (!app.pickMode) return;
+    app.pending = { kind: app.pickMode, at };
+    refresh();
   } else if (tEl && s.phase === 'troll') {
     dispatch({ type: 'moveTroll', pid: act, tile: +tEl.dataset.tile });
   }
@@ -955,7 +974,7 @@ function onPanelClick(e) {
     case 'roll': return dispatch({ type: 'roll', pid: act });
     case 'end': app.build = null; return dispatch({ type: 'endTurn', pid: act });
     case 'buy': return dispatch({ type: 'buyCard', pid: act });
-    case 'cancelbuild': app.build = null; return refresh();
+    case 'cancelbuild': app.build = null; app.pending = null; return refresh();
     case 'toggleship': app.build = app.build === 'ship' ? null : 'ship'; return refresh();
     case 'endroadbuild': return dispatch({ type: 'endRoadbuild', pid: act });
     case 'canceltrade': return dispatch({ type: 'cancelTrade', pid: s.trade.from });

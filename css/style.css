@@ -151,3 +151,10 @@ button.install { background: #2a6a3a; border-color: #3f8f52; }
 .ipointer.top-right { top: 0; right: 14px; animation-name: bobup; }
 @keyframes bob { 50% { transform: translateY(10px); } }
 @keyframes bobup { 50% { transform: translateY(-10px); } }
+
+.ghost { pointer-events: none; opacity: .8; animation: pulse 1.2s infinite; }
+.confirmbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: .5em; background: rgba(10,25,38,.92); border: 2px solid #4fc36a; border-radius: 40px; padding: .35em .5em .35em 1em; box-shadow: 0 4px 16px #000a; z-index: 5; white-space: nowrap; }
+.confirmbar span { font-weight: 600; }
+.confirmbar button { width: 2.6em; height: 2.6em; border-radius: 50%; font-size: 1.25em; font-weight: 800; padding: 0; margin: 0; }
+.confirmbar .ok { background: #2fa84f; border-color: #4fc36a; color: #fff; }
+.confirmbar .no { background: #6a2a2a; border-color: #a04040; color: #fff; }

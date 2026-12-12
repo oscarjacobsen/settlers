@@ -180,6 +180,25 @@ export function renderBoard(svg, s, hl = {}) {
     const c = hexCenter(t.q, t.r, S);
     out.push(trollD(c.x, c.y - 14));
   }
+  // foreløpig brikke (ikke låst ennå)
+  if (hl.ghost) {
+    const gh = hl.ghost;
+    out.push('<g class="ghost">');
+    if (gh.kind === 'farm' || gh.kind === 'town') {
+      const p = V(gh.at);
+      out.push(`<circle cx="${p.x}" cy="${p.y}" r="20" fill="none" stroke="#7CFC8A" stroke-width="3" stroke-dasharray="5 4"/>`);
+      out.push(gh.kind === 'town' ? townD(p.x, p.y, gh.color) : houseD(p.x, p.y, gh.color));
+    } else {
+      const e = g.edges[gh.at], a = V(e.a), b = V(e.b);
+      out.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7CFC8A" stroke-width="16" stroke-linecap="round" opacity=".45"/>`);
+      if (gh.kind === 'ship') out.push(shipD((a.x + b.x) / 2, (a.y + b.y) / 2, (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI, gh.color));
+      else {
+        const sx = a.x + (b.x - a.x) * 0.15, sy = a.y + (b.y - a.y) * 0.15, ex = a.x + (b.x - a.x) * 0.85, ey = a.y + (b.y - a.y) * 0.85;
+        out.push(`<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#111" stroke-width="11" stroke-linecap="round"/><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${gh.color}" stroke-width="7" stroke-linecap="round"/>`);
+      }
+    }
+    out.push('</g>');
+  }
   // markeringer for valg
   if (hl.edges) for (const ei of hl.edges) {
     const e = g.edges[ei], a = V(e.a), b = V(e.b);
