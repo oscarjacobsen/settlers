@@ -342,3 +342,6 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .res.lack > *:not(.lackx) { opacity: .45; }
 .lackx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 2.6em; font-weight: 900; color: #ff3b30; text-shadow: 0 0 4px #000, 0 0 8px #000; pointer-events: none; z-index: 2; }
 .nopay { color: #ff8a80; font-weight: 700; padding: 0 .4em; }
+.res.loss { animation: lossflash 0.6s ease-in-out 4; }
+@keyframes lossflash { 0%, 100% { background: #0f2638; box-shadow: none; } 50% { background: #7a1414; box-shadow: 0 0 14px 4px #ff3b30; } }
+.minus { position: absolute; top: -8px; right: -4px; background: #ff3b30; color: #fff; font-style: normal; font-weight: 800; border-radius: 10px; padding: 0 .4em; font-size: .9em; animation: pop 2.6s ease-out forwards; z-index: 3; }

@@ -713,12 +713,15 @@ function gameScreen() {
 
 // husk forrige ressurser for å vise «+N» og gul blink
 const gains = {}; // pid -> {res: {r: {n, until}}, total: {n, until}}
-let prevRes = null, prevGame = null, prevSteal;
+let prevRes = null, prevGame = null, prevSteal, prevClaim;
 function trackGains(s) {
   const now = Date.now();
   // et tyveri er skjult: tyven vises bare med «+1 kort», ikke hvilken ressurs
   const stole = s.lastSteal && s.lastSteal.id !== prevSteal ? s.lastSteal : null;
   prevSteal = s.lastSteal?.id;
+  // tap som andre påfører deg (tyveri, oppkjøp) blinker rødt med «−N»
+  const claim = s.lastClaim && s.lastClaim.id !== prevClaim ? s.lastClaim : null;
+  prevClaim = s.lastClaim?.id;
   if (prevRes && prevGame === s.players.map((p) => p.name).join()) {
     s.players.forEach((p, i) => {
       const g = (gains[i] ||= { res: {}, total: null, pub: {}, hidden: null });
@@ -727,6 +730,8 @@ function trackGains(s) {
       for (const r of RES) {
         let d = p.res[r] - (prevRes[i]?.[r] ?? p.res[r]);
         if (d > 0) { g.res[r] = { n: d, until: now + 2500 }; tot += d; }
+        g.loss ||= {};
+        if (d < 0 && ((stole && stole.from === i && stole.r === r) || (claim && claim.p !== i && claim.r === r))) g.loss[r] = { n: -d, until: now + 2600 };
         if (stole && stole.to === i && stole.r === r && d > 0) { d -= 1; g.hidden = { n: 1, until: now + 4000 }; }
         if (d > 0) g.pub[r] = { n: d, until: now + 4000 };
       }
@@ -747,10 +752,12 @@ function pubGains(i) {
   return chips.join('');
 }
 const gainDelay = (pid, r) => { const g = gains[pid] && (r ? gains[pid].res[r] : gains[pid].total); return g ? `style="animation-delay:-${Math.max(0, 2500 - (g.until - Date.now()))}ms"` : ''; };
+const lossOf = (pid, r) => { const l = gains[pid]?.loss?.[r]; return l && l.until > Date.now() ? l : null; };
 const gainOf = (pid, r) => { const g = gains[pid] && (r ? gains[pid].res[r] : gains[pid].total); return g && g.until > Date.now() ? g.n : 0; };
 
 let lastLogLen = 0;
 let lastTurnKey = '';
+app.refresh = () => refresh(); // brukes av tester
 function refresh() {
   const s = app.state;
   if (!s || !$('#board')) return;
@@ -1003,7 +1010,9 @@ function panelHtml(s, v, act, myTurn, mode) {
   const pkN = (r) => (pk ? pk.sel.filter((x) => x === r).length : 0);
   const res = RES.map((r) => { const g = gainOf(v, r); const ti = (tIn[r] || 0) + (pk && pk.card === 'harvest' ? pkN(r) : 0), to = tOut[r] || 0;
     const lack = tr && tr.from !== v && (tr.get[r] || 0) > me.res[r];
-    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''} ${lack ? 'lack' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${lack ? '<i class="lackx">✖</i>' : ''}${pk && pk.card === 'claim' && pkN(r) ? '<i class="tbadge in">✔</i>' : ''}${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
+    const ls = lossOf(v, r);
+    if (ls && !refresh.lossT) refresh.lossT = setTimeout(() => { refresh.lossT = null; refresh(); }, ls.until - Date.now() + 50);
+    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''} ${lack ? 'lack' : ''} ${ls ? 'loss' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ls ? `style="animation-delay:-${2600 - (ls.until - Date.now())}ms"` : ''}>${ls ? `<i class="minus" style="animation-delay:-${2600 - (ls.until - Date.now())}ms">−${ls.n}</i>` : ''}${lack ? '<i class="lackx">✖</i>' : ''}${pk && pk.card === 'claim' && pkN(r) ? '<i class="tbadge in">✔</i>' : ''}${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;

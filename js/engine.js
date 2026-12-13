@@ -454,6 +454,7 @@ function step(s, a) {
         let tot = 0;
         s.players.forEach((o, j) => { if (j !== p) { tot += o.res[a.r1]; o.res[a.r1] = 0; } });
         pl.res[a.r1] += tot;
+        s.lastClaim = { p, r: a.r1, id: (s.lastClaim?.id || 0) + 1 };
         log(s, `${pl.name} krevde ${tot} ${RES_NAME[a.r1].toLowerCase()}.`);
       }
       return;
