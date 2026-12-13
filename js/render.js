@@ -1,60 +1,15 @@
 // Fjordheim – tegner brettet som SVG
 import { geometry, hexCenter, hexCorner, TILE, RES_ICON, isLand } from './board.js';
 import { COST } from './engine.js';
+import { theme, W } from './theme.js';
+import { defs, motif, token, tileFill, sideColor, DEPTH, houseD, townD, shipD, roadD, robberD } from './art.js';
 
 const S = 60; // hex-størrelse i SVG-enheter
 const NS = 'http://www.w3.org/2000/svg';
 
-const FILL = {
-  forest: '#2e6b3a', hills: '#9a8a78', field: '#d9b84a', fjord: '#4f9fb5',
-  bog: '#6b5a3a', glacier: '#e6f1f7', sea: '#1d4f73', fog: '#3d4a57',
-};
-
-const DEFS = `
-<defs>
-  <radialGradient id="gSea" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="#25618a"/><stop offset="1" stop-color="#143a57"/></radialGradient>
-  <pattern id="pFog" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#3d4a57"/><path d="M0 8 Q4 4 8 8 T16 8" stroke="#56677a" fill="none" stroke-width="2"/></pattern>
-  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity=".5"/></filter>
-</defs>`;
-
-// Små motiver per felttype (egen grafikk)
-function motif(t, x, y) {
-  const m = [];
-  if (t === 'forest') {
-    for (const [dx, dy, s] of [[-22, -8, 1], [0, -20, 1.1], [20, -6, 0.95], [-8, 10, 0.9], [14, 14, 0.85]])
-      m.push(`<g transform="translate(${x + dx} ${y + dy}) scale(${s})"><rect x="-2" y="6" width="4" height="7" fill="#5a3b1e"/><path d="M0 -14 L10 6 L-10 6Z" fill="#1d4f2a"/><path d="M0 -20 L8 -2 L-8 -2Z" fill="#2c7a3f"/></g>`);
-  } else if (t === 'hills') {
-    m.push(`<path d="M${x - 32} ${y + 14} L${x - 14} ${y - 12} L${x} ${y + 14}Z" fill="#7b6d5e"/><path d="M${x - 8} ${y + 14} L${x + 12} ${y - 22} L${x + 32} ${y + 14}Z" fill="#6c5f52"/><path d="M${x + 12} ${y - 22} L${x + 5} ${y - 9} L${x + 19} ${y - 9}Z" fill="#c8bfb3"/>`);
-  } else if (t === 'field') {
-    for (let i = -2; i <= 2; i++) m.push(`<path d="M${x - 30} ${y + i * 9} Q${x - 15} ${y + i * 9 - 5} ${x} ${y + i * 9} T${x + 30} ${y + i * 9}" stroke="#b08f2a" stroke-width="3" fill="none"/>`);
-  } else if (t === 'fjord') {
-    m.push(`<path d="M${x - 34} ${y + 6} Q${x - 17} ${y - 4} ${x} ${y + 6} T${x + 34} ${y + 6}" stroke="#bfe3ee" stroke-width="2.5" fill="none"/>`);
-    m.push(`<g transform="translate(${x} ${y - 12})"><ellipse rx="12" ry="6" fill="#dfe9ee"/><path d="M10 0 L20 -7 L20 7Z" fill="#dfe9ee"/><circle cx="-6" cy="-1" r="1.5" fill="#234"/></g>`);
-    m.push(`<rect x="${x - 26}" y="${y + 12}" width="16" height="10" fill="#8b5a2b"/><path d="M${x - 28} ${y + 12} L${x - 18} ${y + 4} L${x - 8} ${y + 12}Z" fill="#a33"/>`);
-  } else if (t === 'bog') {
-    m.push(`<ellipse cx="${x}" cy="${y + 6}" rx="26" ry="10" fill="#4a3d25"/>`);
-    for (const dx of [-20, -12, 14, 22]) m.push(`<path d="M${x + dx} ${y + 6} l-3 -18 M${x + dx} ${y + 6} l3 -16" stroke="#a4a050" stroke-width="2"/>`);
-    m.push(`<circle cx="${x + 2}" cy="${y + 6}" r="5" fill="#8a5a3a"/><circle cx="${x - 6}" cy="${y + 8}" r="3" fill="#a06a40"/>`);
-  } else if (t === 'glacier') {
-    m.push(`<path d="M${x - 30} ${y + 14} L${x - 10} ${y - 18} L${x + 4} ${y} L${x + 14} ${y - 12} L${x + 30} ${y + 14}Z" fill="#cde4f0" stroke="#9cc3d8" stroke-width="2"/>`);
-  } else if (t === 'fog') {
-    m.push(`<text x="${x}" y="${y + 10}" text-anchor="middle" font-size="30" fill="#8fa3b8">?</text>`);
-  }
-  return m.join('');
-}
-
 function dots(n) {
   return { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 }[n] || 0;
 }
-
-const houseD = (x, y, c) =>
-  `<g filter="url(#shadow)"><path d="M${x - 9} ${y + 8} V${y - 2} L${x} ${y - 11} L${x + 9} ${y - 2} V${y + 8}Z" fill="${c}" stroke="#111" stroke-width="1.6"/></g>`;
-const townD = (x, y, c) =>
-  `<g filter="url(#shadow)"><path d="M${x - 14} ${y + 10} V${y - 2} L${x - 6} ${y - 9} L${x + 2} ${y - 2} V${y - 6} H${x + 6} V${y - 16} L${x + 10} ${y - 20} L${x + 14} ${y - 16} V${y + 10}Z" fill="${c}" stroke="#111" stroke-width="1.6"/></g>`;
-const shipD = (x, y, ang, c) =>
-  `<g transform="translate(${x} ${y}) rotate(${ang})" filter="url(#shadow)"><path d="M-14 0 H14 L9 7 H-9Z" fill="${c}" stroke="#111" stroke-width="1.4"/><path d="M0 0 V-16 L10 -4Z" fill="#eee" stroke="#111" stroke-width="1"/></g>`;
-const trollD = (x, y) =>
-  `<g transform="translate(${x} ${y - 4})" filter="url(#shadow)"><ellipse cx="0" cy="14" rx="13" ry="9" fill="#3b4a2f"/><circle r="12" fill="#5c7046" stroke="#222" stroke-width="1.5"/><ellipse cx="0" cy="3" rx="4" ry="6" fill="#4d5e3a"/><circle cx="-5" cy="-3" r="2" fill="#ff5"/><circle cx="5" cy="-3" r="2" fill="#ff5"/><path d="M-11 -6 L-17 -16 M11 -6 L17 -16" stroke="#222" stroke-width="2"/></g>`;
 
 // Brikker som er igjen, lagt ut rundt brettet for hver spiller
 function drawTrays(s, cx, cy, rx, ry, me) {
@@ -95,7 +50,7 @@ function drawTrays(s, cx, cy, rx, ry, me) {
 }
 // Kostnadskort tegnet i brettet, nede i venstre hjørne (skaleres med kartet)
 function costCard(s, x, yBottom) {
-  const rows = [['path', 'Sti', '0 p'], ['farm', 'Gård', '1 p'], ['town', 'Borg', '2 p'], ['card', 'Sagakort', ''], ...(s.opts.sea ? [['ship', 'Skip', '0 p']] : [])];
+  const rows = [['path', W.path[0], '0 p'], ['farm', W.farm[0], '1 p'], ['town', 'Borg', '2 p'], ['card', W.cardShort, ''], ...(s.opts.sea ? [['ship', 'Skip', '0 p']] : [])];
   const rh = 24, w = 200, h = 30 + rows.length * rh + 24;
   const y = yBottom - h;
   const o = [`<g class="costcard" transform="translate(${x} ${y})"><rect width="${w}" height="${h}" rx="10" fill="#f2e6c8" stroke="#8b6b3a" stroke-width="2.5" opacity=".95"/>`,
@@ -106,7 +61,7 @@ function costCard(s, x, yBottom) {
     const icons = Object.entries(COST[k]).flatMap(([r, n]) => Array(n).fill(RES_ICON[r]));
     icons.forEach((ic, j) => o.push(`<text x="${92 + j * 18}" y="${ry}" font-size="13">${ic}</text>`));
   });
-  o.push(`<line x1="8" x2="${w - 8}" y1="${h - 24}" y2="${h - 24}" stroke="#c9b68a"/><text x="10" y="${h - 8}" font-size="11.5" fill="#2a2010">📜 Sagakort igjen: <tspan font-weight="800">${s.deck.length}</tspan></text></g>`);
+  o.push(`<line x1="8" x2="${w - 8}" y1="${h - 24}" y2="${h - 24}" stroke="#c9b68a"/><text x="10" y="${h - 8}" font-size="11.5" fill="#2a2010">📜 ${W.cardShort} igjen: <tspan font-weight="800">${s.deck.length}</tspan></text></g>`);
   return o.join('');
 }
 
@@ -122,25 +77,41 @@ export function renderBoard(svg, s, hl = {}) {
   const trays = hl.trays !== false;
   const padX = S * 1.1 + (trays ? 250 : 0), padY = S * 1.1 + (trays ? 130 : 0);
   svg.setAttribute('viewBox', `${minX - padX} ${minY - padY} ${maxX - minX + 2 * padX} ${maxY - minY + 2 * padY}`);
-  const out = [DEFS];
+  const out = [defs(theme)];
   if (trays) out.push(costCard(s, minX - padX + 12, maxY + padY - 12));
   if (trays) out.push(drawTrays(s, (minX + maxX) / 2, (minY + maxY) / 2, (maxX - minX) / 2 + S * 1.1 + 125, (maxY - minY) / 2 + S * 1.1 + 68, hl.me));
   const V = (vi) => ({ x: g.verts[vi].x * S, y: g.verts[vi].y * S });
 
-  s.tiles.forEach((t, ti) => {
+  // sjø først, så landets tykkelse (med skygge på havet), så toppflatene
+  const hexPts = (c, dy = 0, k = 1) => [0, 1, 2, 3, 4, 5].map((i) => hexCorner(c, i, S * k)).map((p) => `${p.x.toFixed(1)},${(p.y + dy).toFixed(1)}`).join(' ');
+  s.tiles.forEach((t) => {
+    if (isLand(t.t)) return;
     const c = hexCenter(t.q, t.r, S);
-    const pts = [0, 1, 2, 3, 4, 5].map((i) => hexCorner(c, i, S)).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-    const fill = t.t === 'sea' ? 'url(#gSea)' : t.t === 'fog' ? 'url(#pFog)' : FILL[t.t];
-    const cls = (hl.tiles && hl.tiles.includes(ti) ? 'hex pick' : 'hex') + (hl.hot && hl.hot.tiles.includes(ti) ? (ti === s.troll ? ' hot blocked' : ' hot') : '');
-    out.push(`<g class="${cls}" data-tile="${ti}" ${hl.hot && hl.hot.tiles.includes(ti) ? `style="--hd:-${hl.hot.elapsed}ms"` : ''}><polygon points="${pts}" fill="${fill}" stroke="${isLand(t.t) ? '#e8d9b0' : '#163d5a'}" stroke-width="${isLand(t.t) ? 3 : 1}"/>${motif(t.t, c.x, c.y)}`);
-    if (t.n) {
-      const red = t.n === 6 || t.n === 8;
-      out.push(`<circle cx="${c.x}" cy="${c.y + 18}" r="16" fill="#f4ead2" stroke="#5a4a2a" stroke-width="1.5"/><text x="${c.x}" y="${c.y + 24}" text-anchor="middle" font-size="17" font-weight="700" fill="${red ? '#b3261e' : '#222'}">${t.n}</text>`);
-      const d = dots(t.n);
-      for (let i = 0; i < d; i++) out.push(`<circle cx="${c.x - (d - 1) * 2.5 + i * 5}" cy="${c.y + 29}" r="1.5" fill="${red ? '#b3261e' : '#222'}"/>`);
-    }
-    out.push('</g>');
+    out.push(`<polygon points="${hexPts(c)}" fill="${tileFill(theme, t.t)}" stroke="#163d5a" stroke-width="1"/>${t.t === 'sea' ? `<polygon points="${hexPts(c)}" fill="url(#pWave)"/>` : ''}`);
   });
+  out.push('<g filter="url(#island)">');
+  s.tiles.forEach((t) => {
+    if (!isLand(t.t)) return;
+    const c = hexCenter(t.q, t.r, S);
+    out.push(`<polygon points="${hexPts(c, DEPTH)}" fill="${sideColor(theme, t.t)}" stroke="${sideColor(theme, t.t)}" stroke-width="2"/>`);
+  });
+  out.push('</g>');
+  const order = s.tiles.map((t, i) => i).sort((a, b) => s.tiles[a].r - s.tiles[b].r);
+  for (const ti of order) {
+    const t = s.tiles[ti];
+    const c = hexCenter(t.q, t.r, S);
+    const land = isLand(t.t);
+    const hot = hl.hot && hl.hot.tiles.includes(ti);
+    const cls = (hl.tiles && hl.tiles.includes(ti) ? 'hex pick' : 'hex') + (hot ? (ti === s.troll ? ' hot blocked' : ' hot') : '');
+    out.push(`<g class="${cls}" data-tile="${ti}" ${hot ? `style="--hd:-${hl.hot.elapsed}ms"` : ''}>`);
+    if (land) {
+      out.push(`<polygon class="top" points="${hexPts(c)}" fill="${tileFill(theme, t.t)}" stroke="#2a2418" stroke-opacity=".55" stroke-width="1.5"/>${motif(theme, t.t, c.x, c.y)}<polygon points="${hexPts(c)}" fill="url(#gShine)" pointer-events="none"/><polygon points="${hexPts(c, 0, 0.94)}" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2" pointer-events="none"/>`);
+    } else {
+      out.push(`<polygon class="top" points="${hexPts(c)}" fill="transparent" stroke="none"/>${motif(theme, t.t, c.x, c.y)}`);
+    }
+    if (t.n) out.push(token(c.x, c.y + 20, t.n, dots(t.n)));
+    out.push('</g>');
+  }
 
   // havner
   for (const h of s.harbours) {
@@ -150,8 +121,8 @@ export function renderBoard(svg, s, hl = {}) {
     const c = hexCenter(sea.q, sea.r, S);
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     const hx = mx + (c.x - mx) * 0.55, hy = my + (c.y - my) * 0.55;
-    out.push(`<line x1="${a.x}" y1="${a.y}" x2="${hx}" y2="${hy}" stroke="#c9a66b" stroke-width="4"/><line x1="${b.x}" y1="${b.y}" x2="${hx}" y2="${hy}" stroke="#c9a66b" stroke-width="4"/>`);
-    out.push(`<circle cx="${hx}" cy="${hy}" r="15" fill="#f4ead2" stroke="#8b6b3a" stroke-width="2"/>`);
+    for (const q of [a, b]) out.push(`<line x1="${q.x}" y1="${q.y + 3}" x2="${hx}" y2="${hy + 3}" stroke="#000" stroke-opacity=".35" stroke-width="7"/><line x1="${q.x}" y1="${q.y}" x2="${hx}" y2="${hy}" stroke="#6b4a26" stroke-width="7"/><line x1="${q.x}" y1="${q.y}" x2="${hx}" y2="${hy}" stroke="#b78a52" stroke-width="4" stroke-dasharray="3 1.5"/>`);
+    out.push(`<ellipse cx="${hx + 2}" cy="${hy + 5}" rx="16" ry="14" fill="#000" opacity=".35"/><circle cx="${hx}" cy="${hy + 2.5}" r="15.5" fill="#8b6b3a"/><circle cx="${hx}" cy="${hy}" r="15.5" fill="url(#gToken)" stroke="#8b6b3a" stroke-width="1.5"/>`);
     out.push(h.k === '3'
       ? `<text x="${hx}" y="${hy + 5}" text-anchor="middle" font-size="13" font-weight="700">3:1</text>`
       : `<text x="${hx}" y="${hy + 1}" text-anchor="middle" font-size="12">${RES_ICON[h.k]}</text><text x="${hx}" y="${hy + 12}" text-anchor="middle" font-size="9" font-weight="700">2:1</text>`);
@@ -166,7 +137,7 @@ export function renderBoard(svg, s, hl = {}) {
       out.push(shipD((a.x + b.x) / 2, (a.y + b.y) / 2, ang, c));
     } else {
       const sx = a.x + (b.x - a.x) * 0.15, sy = a.y + (b.y - a.y) * 0.15, ex = a.x + (b.x - a.x) * 0.85, ey = a.y + (b.y - a.y) * 0.85;
-      out.push(`<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#111" stroke-width="11" stroke-linecap="round"/><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${c}" stroke-width="7" stroke-linecap="round"/>`);
+      out.push(roadD(sx, sy, ex, ey, c));
     }
   }
   // bygninger
@@ -178,7 +149,7 @@ export function renderBoard(svg, s, hl = {}) {
   if (s.troll >= 0) {
     const t = s.tiles[s.troll];
     const c = hexCenter(t.q, t.r, S);
-    out.push(trollD(c.x, c.y - 14));
+    out.push(robberD(theme, c.x, c.y - 14));
   }
   // foreløpig brikke (ikke låst ennå)
   if (hl.ghost) {
@@ -194,7 +165,7 @@ export function renderBoard(svg, s, hl = {}) {
       if (gh.kind === 'ship') out.push(shipD((a.x + b.x) / 2, (a.y + b.y) / 2, (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI, gh.color));
       else {
         const sx = a.x + (b.x - a.x) * 0.15, sy = a.y + (b.y - a.y) * 0.15, ex = a.x + (b.x - a.x) * 0.85, ey = a.y + (b.y - a.y) * 0.85;
-        out.push(`<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#111" stroke-width="11" stroke-linecap="round"/><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${gh.color}" stroke-width="7" stroke-linecap="round"/>`);
+        out.push(roadD(sx, sy, ex, ey, gh.color));
       }
     }
     out.push('</g>');

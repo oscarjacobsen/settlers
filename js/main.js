@@ -4,6 +4,9 @@ import * as E from './engine.js';
 import { renderBoard } from './render.js';
 import * as N from './net.js';
 import * as AI from './ai.js';
+import { W, CARD_ICON, THEMES, setTheme } from './theme.js';
+const THEME = 'fjordheim-theme';
+const homeTheme = () => (THEMES[localStorage.getItem(THEME)] ? localStorage.getItem(THEME) : 'fjordheim');
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -133,6 +136,7 @@ function installButton(cls = 'big') {
 function home() {
   leaveNet();
   app.mode = null; app.state = null;
+  setTheme(homeTheme());
   const saved = localStorage.getItem(SAVE);
   const rejoin = readJson(JOINED), hosted = readJson(HOSTED);
   screen(`
@@ -148,6 +152,7 @@ function home() {
       <button class="big" data-a="host">🌐 Start nettspill</button>
       <button class="big" data-a="join">🔗 Bli med i nettspill</button>
       <button class="big" data-a="lan">📶 Lokalt nett uten internett</button>
+      <div class="boardpick"><span>Brett:</span>${Object.entries(THEMES).map(([k, t]) => `<button class="${homeTheme() === k ? 'on' : ''}" data-theme="${k}" title="${t.desc}">${themeThumb(k)}<b>${t.label}</b><small>${t.desc}</small></button>`).join('')}</div>
       <button data-a="rules">📖 Regler</button>
       <button data-a="checkupdate">🔄 Se etter oppdatering</button>
     </div>
@@ -155,6 +160,8 @@ function home() {
   </div>`);
   $('#app').onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
+    const th = e.target.closest('[data-theme]')?.dataset.theme;
+    if (th) { localStorage.setItem(THEME, th); setTheme(th); toast(`Brett: ${THEMES[th].label}. Gjelder nye spill.`); return home(); }
     if (a === 'resume') resume();
     if (a === 'rejoin') rejoinGame(rejoin.code);
     if (a === 'rehost') rehost(hosted);
@@ -169,6 +176,13 @@ function home() {
   };
 }
 
+function themeThumb(k) {
+  const f = k === 'classic' ? ['#3f7d3a', '#b5532d', '#e2b93b', '#8cc152', '#7d838c', '#e3cf98', '#3f7d3a'] : ['#2e6b3a', '#9a8a78', '#d9b84a', '#4f9fb5', '#6b5a3a', '#e6f1f7', '#2e6b3a'];
+  const hex = (x, y, c) => `<polygon points="${[0, 1, 2, 3, 4, 5].map((i) => { const a = Math.PI / 180 * (60 * i - 30); return `${(x + 9 * Math.cos(a)).toFixed(1)},${(y + 9 * Math.sin(a)).toFixed(1)}`; }).join(' ')}" fill="${c}" stroke="#f4e9c8" stroke-width="1.2"/>`;
+  const pos = [[0, 0], [15.6, 0], [-15.6, 0], [7.8, 13.5], [-7.8, 13.5], [7.8, -13.5], [-7.8, -13.5]];
+  return `<svg viewBox="-26 -24 52 48" width="44" height="40">${pos.map(([x, y], i) => hex(x, y, f[i])).join('')}</svg>`;
+}
+
 function logoSvg() {
   return `<svg viewBox="-50 -50 100 100" width="96" height="96"><polygon points="0,-46 40,-23 40,23 0,46 -40,23 -40,-23" fill="#2e6b3a" stroke="#e8d9b0" stroke-width="4"/><path d="M-30 18 L-10 -16 L2 2 L12 -10 L30 18Z" fill="#cde4f0"/><path d="M-36 22 Q-18 12 0 22 T36 22" stroke="#4f9fb5" stroke-width="6" fill="none"/><path d="M-6 10 V0 L2 -7 L10 0 V10Z" fill="#c0392b" stroke="#111" stroke-width="1.5"/></svg>`;
 }
@@ -179,11 +193,12 @@ function optionsHtml(o = {}) {
     <label><input type="checkbox" name="sea" ${o.sea ? 'checked' : ''}> <b>Havferd</b> – sjø, skip og ukjente øyer å utforske</label>
     <label><input type="checkbox" name="events" ${o.events ? 'checked' : ''}> <b>Varsler</b> – et hendelseskort hver tur</label>
     <label>Tempo for AI-spillere: <select name="speed"><option value="fast">Rask</option><option value="normal" selected>Normal</option><option value="slow">Rolig</option><option value="vslow">Svært rolig</option></select></label>
+    <label>Brett: <select name="theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${(o.theme || homeTheme()) === k ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label>
     <label>Seierspoeng: <select name="vp">${[8, 10, 12, 14].map((v) => `<option ${v === (o.vp || 0) ? 'selected' : ''} value="${v}">${v}</option>`).join('')}<option value="" ${o.vp ? '' : 'selected'}>Standard (10, 12 med Havferd)</option></select></label>
   </fieldset>`;
 }
 function readOpts(root) {
-  return { sea: $('[name=sea]', root).checked, events: $('[name=events]', root).checked, vp: +$('[name=vp]', root).value || undefined, speed: $('[name=speed]', root)?.value || 'normal' };
+  return { sea: $('[name=sea]', root).checked, events: $('[name=events]', root).checked, vp: +$('[name=vp]', root).value || undefined, speed: $('[name=speed]', root)?.value || 'normal', theme: $('[name=theme]', root)?.value || homeTheme() };
 }
 
 function localSetup() {
@@ -242,18 +257,18 @@ function save() {
 function rules() {
   screen(`<div class="page rules"><button class="back" data-a="back">← Tilbake</button>
   <h2>Slik spiller du Fjordheim</h2>
-  <p>Dere er høvdinger som bygger gårder og borger langs en nordisk fjord. Først til <b>10 ærespoeng</b> (12 med Havferd) vinner.</p>
+  <p>${W.intro} Først til <b>10 ${W.vp}</b> (12 med Havferd) vinner.</p>
   <h3>Landskapet</h3>
-  <ul>${Object.entries(TILE).filter(([, t]) => t.res).map(([, t]) => `<li><b>${t.name}</b> gir ${RES_ICON[t.res]} ${RES_NAME[t.res].toLowerCase()}</li>`).join('')}<li><b>Isbre</b> gir ingenting. Trollet starter her.</li></ul>
-  <h3>Oppstart</h3><p>Hver spiller plasserer en gård og en sti, i tur og orden, og så en til i motsatt rekkefølge. Den andre gården gir én ressurs fra hvert felt den grenser til.</p>
-  <h3>Din tur</h3><ol><li><b>Kast terningene.</b> Alle felt med det tallet produserer: gårder får 1, borger 2.</li><li><b>Handle</b> med banken (4:1, eller bedre med havn) eller med de andre spillerne.</li><li><b>Bygg</b> og kjøp sagakort.</li></ol>
+  <ul>${Object.entries(TILE).filter(([, t]) => t.res).map(([, t]) => `<li><b>${t.name}</b> gir ${RES_ICON[t.res]} ${RES_NAME[t.res].toLowerCase()}</li>`).join('')}<li><b>${TILE.glacier.name}</b> ${W.desertRule}</li></ul>
+  <h3>Oppstart</h3><p>Hver spiller plasserer ${W.farm[3]} og ${W.path[3]}, i tur og orden, og så en til i motsatt rekkefølge. ${W.farm[0]} nummer to gir én ressurs fra hvert felt den grenser til.</p>
+  <h3>Din tur</h3><ol><li><b>Kast terningene.</b> Alle felt med det tallet produserer: ${W.farm[2]} får 1, borger 2.</li><li><b>Handle</b> med banken (4:1, eller bedre med havn) eller med de andre spillerne.</li><li><b>Bygg</b> og kjøp ${W.cardL}.</li></ol>
   <h3>Byggekostnader</h3><ul>
-  <li>Sti: ${costTxt(E.COST.path)} – 0 poeng</li><li>Gård: ${costTxt(E.COST.farm)} – 1 poeng</li><li>Borg (oppgrader gård): ${costTxt(E.COST.town)} – 2 poeng</li><li>Sagakort: ${costTxt(E.COST.card)}</li><li>Skip (Havferd): ${costTxt(E.COST.ship)}</li></ul>
-  <p>Gårder må stå minst to stier fra hverandre og (etter oppstart) ligge ved din egen sti.</p>
-  <h3>Trollet</h3><p>Kaster noen 7, våkner trollet. Alle med mer enn 7 kort kaster halvparten. Så flytter du trollet til et nytt felt (det produserer ikke lenger) og stjeler ett kort fra en nabo.</p>
-  <h3>Sagakort</h3><ul>${Object.values(E.CARDS).map((c) => `<li><b>${c.name}</b>: ${c.text}</li>`).join('')}</ul><p>Kort kan ikke spilles samme tur som de kjøpes, og bare ett per tur.</p>
-  <h3>Utmerkelser</h3><ul><li><b>Lengste ferdsel</b> (2 poeng): minst 5 sammenhengende stier/skip.</li><li><b>Sterkeste skjoldborg</b> (2 poeng): minst 3 spilte skjoldmøyer.</li></ul>
-  <h3>Utvidelse: Havferd</h3><p>Hjemøya er omgitt av hav og tåke. Bygg skip langs kysten for å nå ukjent farvann. Når en sti eller et skip berører et ukjent felt, snus det. Oppdager du land, får du én ressurs derfra. Skip kobles til skip, stier til stier, og overgangen krever en egen gård.</p>
+  <li>${W.path[0]}: ${costTxt(E.COST.path)} – 0 poeng</li><li>${W.farm[0]}: ${costTxt(E.COST.farm)} – 1 poeng</li><li>Borg (oppgrader ${W.farm[0].toLowerCase()}): ${costTxt(E.COST.town)} – 2 poeng</li><li>${W.card}: ${costTxt(E.COST.card)}</li><li>Skip (Havferd): ${costTxt(E.COST.ship)}</li></ul>
+  <p>${W.farm[2][0].toUpperCase() + W.farm[2].slice(1)} og borger må stå minst to ${W.path[2]} fra hverandre, og nye ${W.farm[2]} må (etter oppstart) ligge ved din egen ${W.path[0].toLowerCase()}.</p>
+  <h3>${W.Robber}</h3><p>Kaster noen 7, slår ${W.robber} til. Alle med mer enn 7 kort kaster halvparten. Så flytter du ${W.robber} til et nytt felt (det produserer ikke lenger) og stjeler ett kort fra en nabo.</p>
+  <h3>${W.card}</h3><ul>${Object.values(E.CARDS).map((c) => `<li><b>${c.name}</b>: ${c.text}</li>`).join('')}</ul><p>Kort kan ikke spilles samme tur som de kjøpes, og bare ett per tur.</p>
+  <h3>Utmerkelser</h3><ul><li><b>${W.longest}</b> (2 poeng): minst 5 sammenhengende ${W.path[2]}/skip.</li><li><b>${W.army}</b> (2 poeng): minst 3 spilte ${W.shieldsL}.</li></ul>
+  <h3>Utvidelse: Havferd</h3><p>Hjemøya er omgitt av hav og tåke. Bygg skip langs kysten for å nå ukjent farvann. Når en sti eller et skip berører et ukjent felt, snus det. Oppdager du land, får du én ressurs derfra. Skip kobles til skip, ${W.path[2]} til ${W.path[2]}, og overgangen krever ${W.farm[3]}.</p>
   <h3>Utvidelse: Varsler</h3><p>Hver gang terningene kastes trekkes et varselkort:</p><ul>${Object.values(E.EVENTS).map((v) => `<li><b>${v.name}</b>: ${v.text}</li>`).join('')}</ul>
   <h3>Flerspiller</h3><ul><li><b>Samme enhet:</b> send enheten rundt.</li><li><b>Nettspill:</b> én starter spillet og deler romkoden eller QR-koden. Virker over internett og på samme Wi-Fi.</li><li><b>Lokalt nett uten internett:</b> verten viser en invitasjonskode (QR), gjesten skanner den og viser en svarkode tilbake. Krever samme Wi-Fi/nettverk.</li></ul>
   </div>`);
@@ -677,6 +692,7 @@ const mine = (pid) => !(app.state && AI.isAi(app.state, pid)) && (app.mode === '
 
 // ================= Spillskjerm =================
 function gameScreen() {
+  setTheme(app.state?.opts?.theme);
   closeModals();
   app.lastRollId = app.state.rollId || 0;
   $('#app').innerHTML = `<div class="game">
@@ -736,6 +752,7 @@ let lastTurnKey = '';
 function refresh() {
   const s = app.state;
   if (!s || !$('#board')) return;
+  setTheme(s.opts.theme);
   const v = viewer();
   const act = E.currentActor(s);
   const myTurn = mine(act);
@@ -765,9 +782,8 @@ function refresh() {
   if (app.pending) hl.ghost = { ...app.pending, color: s.players[act].color };
   const cb = $('#confirm');
   if (cb) {
-    const names = { path: 'stien', ship: 'skipet', farm: 'gården', town: 'borgen' };
     cb.hidden = !app.pending;
-    cb.innerHTML = app.pending ? `<span>Plassere ${names[app.pending.kind]} her?<small>Trykk igjen eller ✔</small></span><button class="ok" data-c="ok" title="Lås plasseringen">✔</button><button class="no" data-c="no" title="Avbryt">✖</button>` : '';
+    cb.innerHTML = app.pending ? `<span>Plassere ${app.pending.kind === 'town' ? 'borgen' : W[app.pending.kind][1]} her?<small>Trykk igjen eller ✔</small></span><button class="ok" data-c="ok" title="Lås plasseringen">✔</button><button class="no" data-c="no" title="Avbryt">✖</button>` : '';
   }
   // terningkast: felt med tallet blinker gult, og ressurser flyr til spillerne
   let newRoll = false;
@@ -923,13 +939,13 @@ function passDevice(pl) {
 function statusText(s, v, act, myTurn) {
   const an = esc(s.players[act].name);
   if (s.phase === 'over') return `🏆 ${esc(s.players[s.winner].name)} har vunnet!`;
-  if (s.phase === 'setup') return myTurn ? `${an}: plasser ${s.setup.need === 'farm' ? 'en gård (trykk på et hjørne)' : 'en sti ved gården'}` : `Venter på ${an}…`;
+  if (s.phase === 'setup') return myTurn ? `${an}: plasser ${s.setup.need === 'farm' ? `${W.farm[3]} (trykk på et hjørne)` : `${W.path[3]} ved ${W.farm[1]}`}` : `Venter på ${an}…`;
   if (s.phase === 'roll') return myTurn ? `${an}: kast terningene` : `Venter på at ${an} kaster…`;
-  if (s.phase === 'discard') return `Trollet! Spillere med mer enn 7 kort må kaste halvparten.`;
-  if (s.phase === 'troll') return myTurn ? `${an}: flytt trollet (trykk på et felt)` : `${an} flytter trollet…`;
+  if (s.phase === 'discard') return `${W.Robber}! Spillere med mer enn 7 kort må kaste halvparten.`;
+  if (s.phase === 'troll') return myTurn ? `${an}: flytt ${W.robber} (trykk på et felt)` : `${an} flytter ${W.robber}…`;
   if (s.phase === 'steal') return myTurn ? `${an}: velg hvem du vil stjele fra` : `${an} stjeler…`;
-  if (s.phase === 'roadbuild') return myTurn ? `${an}: bygg ${s.freeRoads} gratis sti(er)` : `${an} bygger…`;
-  if (app.build) return `Velg hvor du vil bygge ${({ path: 'stien', ship: 'skipet', farm: 'gården', town: 'borgen' })[app.build]}. <button data-a="cancelbuild">Avbryt</button>`;
+  if (s.phase === 'roadbuild') return myTurn ? `${an}: bygg ${s.freeRoads} gratis ${W.path[2]}` : `${an} bygger…`;
+  if (app.build) return `Velg hvor du vil bygge ${W[app.build][1]}. <button data-a="cancelbuild">Avbryt</button>`;
   return myTurn ? `${an}: bygg, handle eller avslutt turen` : `${an} sin tur`;
 }
 
@@ -949,8 +965,8 @@ function panelHtml(s, v, act, myTurn, mode) {
     const ncards = p.cards.length + p.fresh.length;
     return `<div class="pl ${i === act ? 'active' : ''}"><span class="dot" style="background:${p.color}"></span>
       <span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}${i === v && app.mode !== 'local' ? ' (deg)' : ''}${pubGains(i)}</span>
-      <span class="st" title="Ærespoeng">⭐${pts}</span><span class="st ${gainOf(i) ? 'gainp' : ''}" title="Ressurskort">🂠${nres}${gainOf(i) ? ` <i class="plus2" ${gainDelay(i)}>+${gainOf(i)}</i>` : ''}</span><span class="st" title="Sagakort">📜${ncards}</span><span class="st" title="Skjoldmøyer">🛡${p.shields}</span>
-      ${s.longest.p === i ? '<span class="badge" title="Lengste ferdsel">🛤</span>' : ''}${s.army.p === i ? '<span class="badge" title="Sterkeste skjoldborg">⚔</span>' : ''}</div>`;
+      <span class="st" title="Ærespoeng">⭐${pts}</span><span class="st ${gainOf(i) ? 'gainp' : ''}" title="Ressurskort">🂠${nres}${gainOf(i) ? ` <i class="plus2" ${gainDelay(i)}>+${gainOf(i)}</i>` : ''}</span><span class="st" title="${W.card}">📜${ncards}</span><span class="st" title="${W.shields}">🛡${p.shields}</span>
+      ${s.longest.p === i ? '<span class="badge" title="${W.longest}">🛤</span>' : ''}${s.army.p === i ? '<span class="badge" title="${W.army}">⚔</span>' : ''}</div>`;
   }).join('');
   const canAct = myTurn && s.phase === 'main';
   // handelsforslag: vis på hånden hva du får (+, grønn) og gir (−, rød) hvis handelen gjennomføres
@@ -966,12 +982,18 @@ function panelHtml(s, v, act, myTurn, mode) {
   const all = [...me.cards.map((c) => ({ c, fresh: false })), ...me.fresh.map((c) => ({ c, fresh: true }))];
   const runes = all.filter((x) => x.c === 'rune').length;
   // alle poengkort vises som én stabel med totalsum
-  const cards = [...all.filter((x) => x.c !== 'rune'), ...(runes ? [{ c: 'rune', fresh: false, n: runes }] : [])];
+  // like kort samles i én stabel (×N); nye kort holdes for seg
+  const groups = [];
+  for (const x of all.filter((y) => y.c !== 'rune')) {
+    const g = groups.find((y) => y.c === x.c && y.fresh === x.fresh);
+    if (g) g.n++; else groups.push({ ...x, n: 1 });
+  }
+  const cards = [...groups, ...(runes ? [{ c: 'rune', fresh: false, n: runes }] : [])];
   const cardHtml = cards.length ? cards.map(({ c, fresh, n }) => {
     const playable = myTurn && !fresh && !s.played && c !== 'rune' && (s.phase === 'main' || (s.phase === 'roll' && c === 'shield'));
     if (c === 'rune') return `<button class="card vp ${n > 1 ? 'stack' : ''}" data-play="rune" data-fresh="0" style="--stack:${Math.min(n, 4) - 1}" title="Trykk for å se kortet">${CARD_ICON.rune} ${E.CARDS.rune.name}${n > 1 ? ` ×${n}` : ''} (+${n}p)</button>`;
-    return `<button class="card ${playable ? 'playable' : ''}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="Trykk for å se kortet">${CARD_ICON[c]} ${E.CARDS[c].name}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
-  }).join('') : '<span class="muted small">Ingen sagakort</span>';
+    return `<button class="card ${playable ? 'playable' : ''} ${n > 1 ? 'stack' : ''}" style="--stack:${Math.min(n, 4) - 1}" data-play="${c}" data-fresh="${fresh ? 1 : 0}" title="${playable ? 'Trykk for å se kortet, eller dra det ut på brettet for å spille det' : 'Trykk for å se kortet'}">${CARD_ICON[c]} ${E.CARDS[c].name}${n > 1 ? ` ×${n}` : ''}${fresh ? ' <small>(ny)</small>' : ''}</button>`;
+  }).join('') : `<span class="muted small">Ingen ${W.cardL}</span>`;
   const ev = s.event ? `<div class="event"><b>📜 ${E.EVENTS[s.event].name}</b> ${E.EVENTS[s.event].text}</div>` : '';
   const trade = tradeHtml(s, v);
   const showHand = !(app.mode === 'local' && app.hideHand);
@@ -980,8 +1002,8 @@ function panelHtml(s, v, act, myTurn, mode) {
     ${app.mode === 'host' && app.conns.some((c) => !c.conn) ? `<div class="offline">🔴 Frakoblet: ${app.conns.filter((c) => !c.conn).map((c) => esc(c.name)).join(', ')}${app.hostKind === 'lan' ? ' <button class="tiny" data-a="addlan">Koble til (QR)</button>' : ' – kobler til igjen automatisk når de åpner spillet'}</div>` : ''}
     <div class="status">${statusText(s, v, act, myTurn)}</div>
     <div class="dicebar">
-      ${s.phase === 'setup' && myTurn && s.opts.sea && s.setup.need === 'path' ? `<button data-a="toggleship">${app.build === 'ship' ? 'Bygg sti i stedet' : 'Bygg skip i stedet'}</button>` : ''}
-      ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? 'Sti' : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
+      ${s.phase === 'setup' && myTurn && s.opts.sea && s.setup.need === 'path' ? `<button data-a="toggleship">${app.build === 'ship' ? `Bygg ${W.path[0].toLowerCase()} i stedet` : 'Bygg skip i stedet'}</button>` : ''}
+      ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? W.path[0] : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
     </div>${trade}
     <h4>${esc(me.name)} sin hånd ${app.mode === 'local' ? `<button class="tiny" data-a="hide">${app.hideHand ? 'Vis' : 'Skjul'}</button>` : ''}</h4>
     ${showHand && !s.trade && s.declined && mine(s.declined.p) && app.declUntil > Date.now() ? '<div class="declined">✖ Handel avslått <small>Ingen godtok tilbudet ditt</small></div>' : ''}
@@ -993,14 +1015,14 @@ function panelHtml(s, v, act, myTurn, mode) {
       ${myTurn && s.phase === 'roll' ? '<button class="primary rollbtn" data-a="roll">🎲 Trill</button>' : ''}
     </div>
     <div class="actions">
-      ${btn('path', 'Sti')}${s.opts.sea ? btn('ship', 'Skip') : ''}${btn('farm', 'Gård')}${btn('town', 'Borg')}
-      <button data-a="buy" ${canAct && s.deck.length && Object.entries(E.COST.card).every(([r, n]) => me.res[r] >= n) ? '' : 'disabled'} title="${costTxt(E.COST.card)}">Sagakort<small>${Object.keys(E.COST.card).map((r) => RES_ICON[r]).join('')}</small></button>
+      ${btn('path', W.path[0])}${s.opts.sea ? btn('ship', 'Skip') : ''}${btn('farm', W.farm[0])}${btn('town', 'Borg')}
+      <button data-a="buy" ${canAct && s.deck.length && Object.entries(E.COST.card).every(([r, n]) => me.res[r] >= n) ? '' : 'disabled'} title="${costTxt(E.COST.card)}">${W.cardShort}<small>${Object.keys(E.COST.card).map((r) => RES_ICON[r]).join('')}</small></button>
       <button data-a="trade" ${canAct ? '' : 'disabled'}>Handel<small>🤝</small></button>
       <button data-a="end" class="primary" ${canAct ? '' : 'disabled'}>Avslutt tur</button>
     </div>
     ${ev}
-    ${showHand ? `<h4>Sagakort</h4><div class="cards">${cardHtml}</div>` : ''}
-    <div class="pieces small muted">Brikker igjen: ${me.left.path} stier, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} gårder, ${me.left.town} borger · Mål: ${s.opts.vp} poeng · Sagakort i bunken: ${s.deck.length}</div>
+    ${showHand ? `<h4>${W.card}</h4><div class="cards">${cardHtml}</div>` : ''}
+    <div class="pieces small muted">Brikker igjen: ${me.left.path} ${W.path[2]}, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} ${W.farm[2]}, ${me.left.town} borger · Mål: ${s.opts.vp} poeng · ${W.card} i bunken: ${s.deck.length}</div>
     <h4>Logg</h4><div class="log">${s.log.slice(-40).map((l) => `<div>${esc(l.m)}</div>`).join('')}</div>`;
 }
 
@@ -1263,7 +1285,6 @@ function resPicker(title, n, cb) {
   });
 }
 
-const CARD_ICON = { shield: '🛡️', rune: '🪨', bridge: '🌉', harvest: '🌾', claim: '⚖️' };
 const CARD_ART = {
   shield: '<circle cx="60" cy="58" r="34" fill="#8b5a2b" stroke="#3a2410" stroke-width="4"/><circle cx="60" cy="58" r="10" fill="#c9a66b"/><path d="M60 24v68M26 58h68" stroke="#3a2410" stroke-width="3"/>',
   rune: '<path d="M38 96 L42 30 Q60 14 78 30 L82 96Z" fill="#8a8f94" stroke="#444" stroke-width="3"/><path d="M60 38v44M60 48l-10 8M60 58l10 8M52 76l8-6 8 6" stroke="#c0392b" stroke-width="3.5" fill="none" stroke-linecap="round"/>',
@@ -1272,17 +1293,61 @@ const CARD_ART = {
   claim: '<path d="M60 22V92M36 92h48" stroke="#5a3b1e" stroke-width="5"/><path d="M28 40h64" stroke="#5a3b1e" stroke-width="4"/><path d="M28 40 L16 68h24Z M92 40 L80 68h24Z" fill="#c9a66b" stroke="#5a3b1e" stroke-width="3"/>',
 };
 
+function cardBlock(card, fresh, pid) {
+  const s = app.state;
+  const myTurn = mine(pid) && E.currentActor(s) === pid;
+  if (card === 'rune') return `Teller automatisk som 1 ${W.vp}. Holdes skjult for de andre til spillet er over.`;
+  if (fresh) return 'Kjøpt denne turen. Kan spilles fra neste tur.';
+  if (!myTurn) return 'Kan bare spilles på din egen tur.';
+  if (s.played) return `Du har allerede spilt et ${W.cardL} denne turen.`;
+  if (s.phase === 'roll' && card !== 'shield') return `Kast terningene først. (${E.CARDS.shield.name} kan spilles før kastet.)`;
+  if (s.phase !== 'main' && s.phase !== 'roll') return 'Kan ikke spilles akkurat nå.';
+  return '';
+}
+
+// Dra et kort fra hånden ut på brettet for å spille det
+(function setupCardDrag() {
+  let drag = null;
+  const overBoard = (x, y) => { const el = document.elementFromPoint(x, y); return !!el && !!el.closest('#board') && !el.closest('.panel,#panel'); };
+  const end = () => { drag?.ghost.remove(); document.querySelector('#board')?.classList.remove('cardover'); drag = null; };
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('#panel .card[data-play]');
+    const s = app.state;
+    if (!el || !s || el.dataset.play === 'rune' || e.button > 0) return;
+    const pid = E.currentActor(s);
+    if (!mine(pid) || viewer() !== pid) return;
+    drag = { card: el.dataset.play, fresh: el.dataset.fresh === '1', pid, x0: e.clientX, y0: e.clientY, moved: false, ghost: document.createElement('div') };
+    drag.ghost.className = 'dragghost cardghost';
+    drag.ghost.innerHTML = `${CARD_ICON[drag.card]} ${E.CARDS[drag.card].name}`;
+    document.body.appendChild(drag.ghost);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 10) return;
+    drag.moved = true;
+    drag.ghost.style.opacity = 1;
+    drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    document.querySelector('#board')?.classList.toggle('cardover', overBoard(e.clientX, e.clientY));
+  });
+  document.addEventListener('pointerup', (e) => {
+    if (!drag) return;
+    const d = drag;
+    end();
+    if (!d.moved) return;
+    app.noClickUntil = Date.now() + 400; // ikke åpne forhåndsvisningen etter et drag
+    if (!overBoard(e.clientX, e.clientY)) return;
+    const why = cardBlock(d.card, d.fresh, d.pid);
+    if (why) return toast(why);
+    playCard(d.card, d.pid);
+  });
+  document.addEventListener('pointercancel', end);
+  document.addEventListener('click', (e) => { if (app.noClickUntil > Date.now() && e.target.closest('.card[data-play]')) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
+
 function cardPreview(card, fresh, pid) {
   const s = app.state;
   const c = E.CARDS[card];
-  const myTurn = mine(pid) && E.currentActor(s) === pid;
-  let why = '';
-  if (card === 'rune') why = 'Teller automatisk som 1 ærespoeng. Holdes skjult for de andre til spillet er over.';
-  else if (fresh) why = 'Kjøpt denne turen. Kan spilles fra neste tur.';
-  else if (!myTurn) why = 'Kan bare spilles på din egen tur.';
-  else if (s.played) why = 'Du har allerede spilt et sagakort denne turen.';
-  else if (s.phase === 'roll' && card !== 'shield') why = 'Kast terningene først. (Skjoldmøy kan spilles før kastet.)';
-  else if (s.phase !== 'main' && s.phase !== 'roll') why = 'Kan ikke spilles akkurat nå.';
+  const why = cardBlock(card, fresh, pid);
   const playable = !why;
   const art = CARD_ART[card];
   const harvestArt = [0, 1, 2, 3].map((i) => `<ellipse cx="52" cy="${44 + i * 11}" rx="7" ry="4" transform="rotate(-30 52 ${44 + i * 11})"/><ellipse cx="68" cy="${44 + i * 11}" rx="7" ry="4" transform="rotate(30 68 ${44 + i * 11})"/>`).join('');
@@ -1290,7 +1355,7 @@ function cardPreview(card, fresh, pid) {
     ? `<path d="M60 96V36" stroke="#b08f2a" stroke-width="4"/><g fill="#e3c04b">${harvestArt}</g><ellipse cx="60" cy="30" rx="5" ry="8" fill="#e3c04b"/>`
     : art;
   modal(`<div class="sagacard">
-      <div class="sc-head">Sagakort</div>
+      <div class="sc-head">${W.card}</div>
       <svg viewBox="0 0 120 110" class="sc-art">${artSvg}</svg>
       <div class="sc-name">${c.name}</div>
       <div class="sc-text">${c.text}</div>
@@ -1305,8 +1370,8 @@ function cardPreview(card, fresh, pid) {
 }
 
 function playCard(card, pid) {
-  if (card === 'harvest') return resPicker('Rik høst: velg 2 ressurser', 2, ([a, b]) => dispatch({ type: 'playCard', pid, card, r1: a, r2: b }));
-  if (card === 'claim') return resPicker('Tingkrav: velg ressurs', 1, ([a]) => dispatch({ type: 'playCard', pid, card, r1: a }));
+  if (card === 'harvest') return resPicker(`${E.CARDS.harvest.name}: velg 2 ressurser`, 2, ([a, b]) => dispatch({ type: 'playCard', pid, card, r1: a, r2: b }));
+  if (card === 'claim') return resPicker(`${E.CARDS.claim.name}: velg ressurs`, 1, ([a]) => dispatch({ type: 'playCard', pid, card, r1: a }));
   dispatch({ type: 'playCard', pid, card });
 }
 
@@ -1362,7 +1427,7 @@ function gameMenu() {
     <button class="big" data-a="rules">📖 Regler (kostnader)</button>
     ${installButton()}
     <button class="big" data-a="checkupdate">🔄 Se etter oppdatering</button>
-    <div class="small">${Object.entries(E.COST).map(([k, c]) => `<div><b>${({ path: 'Sti', ship: 'Skip', farm: 'Gård', town: 'Borg', card: 'Sagakort' })[k]}</b>: ${costTxt(c)}</div>`).join('')}</div>
+    <div class="small">${Object.entries(E.COST).map(([k, c]) => `<div><b>${({ path: W.path[0], ship: 'Skip', farm: W.farm[0], town: 'Borg', card: W.card })[k]}</b>: ${costTxt(c)}</div>`).join('')}</div>
     <button class="big" data-a="quit">🏠 Til hovedmenyen${app.mode === 'local' ? ' (spillet lagres)' : ''}</button>
     <button data-a="x">Lukk</button>`, (m, close) => {
     m.onclick = (e) => {
@@ -1385,7 +1450,7 @@ function gameMenu() {
 }
 function confirmLeave() { return window.confirm(app.mode === 'host' ? 'Gå til hovedmenyen? Spillet holdes på pause, og du kan fortsette som vert derfra.' : 'Gå til hovedmenyen? Du kan koble til igjen derfra.'); }
 function rulesShort() {
-  return `<h3>Kort oppsummert</h3><p>Kast terninger → felt med tallet produserer. Bygg stier, gårder (1 poeng) og borger (2 poeng). 7 = trollet. Først til ${app.state.opts.vp} poeng vinner.</p><ul>${Object.values(E.CARDS).map((c) => `<li><b>${c.name}</b>: ${c.text}</li>`).join('')}</ul>`;
+  return `<h3>Kort oppsummert</h3><p>Kast terninger → felt med tallet produserer. Bygg ${W.path[2]}, ${W.farm[2]} (1 poeng) og borger (2 poeng). 7 = ${W.robber}. Først til ${app.state.opts.vp} poeng vinner.</p><ul>${Object.values(E.CARDS).map((c) => `<li><b>${c.name}</b>: ${c.text}</li>`).join('')}</ul>`;
 }
 
 // Når appen hentes frem igjen (mobilen kan ha stengt forbindelsene i bakgrunnen)

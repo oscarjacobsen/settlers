@@ -1,5 +1,7 @@
 // Fjordheim – spillmotor. Ren funksjon: apply(state, action) -> { state, error }.
 import { RES, RES_NAME, TILE, isLand, geometry, generateBoard, shuffle } from './board.js';
+import { CARDS, EVENTS, W, setTheme } from './theme.js';
+export { CARDS, EVENTS };
 
 export const COLORS = ['#c0392b', '#2471a3', '#f0f0f0', '#e67e22', '#27ae60', '#8e44ad'];
 export const COLOR_NAMES = ['Rød', 'Blå', 'Hvit', 'Oransje', 'Grønn', 'Lilla'];
@@ -13,26 +15,7 @@ export const COST = {
 };
 export const PIECES = { path: 15, ship: 15, farm: 5, town: 4 };
 
-export const CARDS = {
-  shield: { name: 'Skjoldmøy', text: 'Flytt trollet og stjel ett kort. Teller mot «Sterkeste skjoldborg».' },
-  rune: { name: 'Runestein', text: '1 ærespoeng (holdes skjult).' },
-  bridge: { name: 'Brobyggere', text: 'Bygg 2 stier (eller skip) gratis.' },
-  harvest: { name: 'Rik høst', text: 'Ta 2 valgfrie ressurser fra banken.' },
-  claim: { name: 'Tingkrav', text: 'Velg en ressurs. Alle andre gir deg alt de har av den.' },
-};
 const DECK = { shield: 14, rune: 5, bridge: 2, harvest: 2, claim: 2 };
-
-export const EVENTS = {
-  calm: { name: 'Rolig dag', text: 'Ingenting skjer.', n: 5 },
-  herring: { name: 'Sildeinnsig', text: 'Alle med bygning ved et fiskevær får 1 fisk.', n: 2 },
-  crop: { name: 'Rik avling', text: 'Alle med bygning ved en åker får 1 korn.', n: 2 },
-  storm: { name: 'Storm', text: 'Ingen produksjon denne runden.', n: 1 },
-  market: { name: 'Marked i byen', text: 'Den aktive spilleren handler 2:1 med banken denne turen.', n: 2 },
-  raid: { name: 'Tjuvraid', text: 'Alle med mer enn 7 kort mister 1 tilfeldig kort.', n: 2 },
-  help: { name: 'Dugnad', text: 'Den aktive spilleren får neste sti eller skip gratis.', n: 2 },
-  gift: { name: 'Jarlens gave', text: 'Spilleren(e) med færrest ærespoeng får 1 tilfeldig ressurs.', n: 2 },
-  feast: { name: 'Midtsommerfest', text: 'Alle spillere får 1 tilfeldig ressurs.', n: 1 },
-};
 
 const emptyRes = () => Object.fromEntries(RES.map((r) => [r, 0]));
 const count = (res) => RES.reduce((s, r) => s + (res[r] || 0), 0);
@@ -46,14 +29,15 @@ const randomCard = (res) => {
 };
 const d6 = () => 1 + Math.floor(Math.random() * 6);
 
-export function newGame({ names, sea = false, events = false, vp, ai = [], speed = 'normal' }) {
+export function newGame({ names, sea = false, events = false, vp, ai = [], speed = 'normal', theme = 'fjordheim' }) {
+  setTheme(theme);
   const n = names.length;
   const board = generateBoard({ players: n, sea });
   const deck = shuffle(Object.entries(DECK).flatMap(([k, c]) => Array(c).fill(k)));
   const order = [...Array(n).keys()];
   return {
     v: 1,
-    opts: { players: n, sea, events, vp: vp || (sea ? 12 : 10), speed },
+    opts: { players: n, sea, events, vp: vp || (sea ? 12 : 10), speed, theme },
     players: names.map((name, i) => ({
       name, ai: ai[i] || null, color: COLORS[i], res: emptyRes(), cards: [], fresh: [], shields: 0,
       left: { ...PIECES },
@@ -65,7 +49,7 @@ export function newGame({ names, sea = false, events = false, vp, ai = [], speed
     dice: null, deck, eventDeck: events ? newEventDeck() : [], event: null,
     played: false, market: false, freeRoads: 0, after: null,
     discard: {}, trade: null, longest: { p: -1, len: 0 }, army: { p: -1, n: 0 },
-    log: [{ m: 'Spillet starter. Plasser gårder og stier.' }], winner: -1,
+    log: [{ m: W.start }], winner: -1,
   };
 }
 
@@ -194,7 +178,7 @@ function updateLongest(s) {
       else holder = -1; // uavgjort uten innehaver: ingen får den
     }
   } else holder = -1;
-  if (holder !== cur.p && holder >= 0) log(s, `${s.players[holder].name} har nå «Lengste ferdsel» (${lens[holder]}).`);
+  if (holder !== cur.p && holder >= 0) log(s, `${s.players[holder].name} har nå «${W.longest}» (${lens[holder]}).`);
   s.longest = { p: holder, len: holder >= 0 ? lens[holder] : 0 };
 }
 
@@ -208,7 +192,7 @@ function checkWin(s) {
   if (p >= 0 && points(s, p) >= s.opts.vp) {
     s.winner = p;
     s.phase = 'over';
-    log(s, `🏆 ${s.players[p].name} vinner med ${points(s, p)} ærespoeng!`);
+    log(s, `🏆 ${s.players[p].name} vinner med ${points(s, p)} ${W.vp}!`);
   }
 }
 
@@ -304,6 +288,7 @@ function nextTurn(s) {
 
 // ---------- hovedfunksjon ----------
 export function apply(state, a) {
+  setTheme(state.opts.theme);
   const s = structuredClone(state);
   const err = step(s, a);
   if (err) return { state, error: err };
@@ -324,7 +309,7 @@ function step(s, a) {
       const { kind, at } = a;
       if (s.phase === 'setup') {
         if (!isTurn) return 'Ikke din tur.';
-        if (kind !== s.setup.need && !(s.setup.need === 'path' && kind === 'ship')) return 'Plasser ' + (s.setup.need === 'farm' ? 'en gård' : 'en sti') + '.';
+        if (kind !== s.setup.need && !(s.setup.need === 'path' && kind === 'ship')) return 'Plasser ' + W[s.setup.need === 'farm' ? 'farm' : 'path'][3] + '.';
         if (kind === 'farm') {
           if (!canPlaceFarm(s, p, at, true)) return 'Ugyldig plass.';
           s.buildings[at] = { p, k: 'farm' };
@@ -354,12 +339,12 @@ function step(s, a) {
       }
       if (!isTurn) return 'Ikke din tur.';
       if (s.phase !== 'main' && s.phase !== 'roadbuild') return 'Du kan ikke bygge nå.';
-      if (s.phase === 'roadbuild' && kind !== 'path' && kind !== 'ship') return 'Bygg stier eller skip først.';
+      if (s.phase === 'roadbuild' && kind !== 'path' && kind !== 'ship') return `Bygg ${W.path[2]} eller skip først.`;
       if (!pl.left[kind]) return 'Ingen brikker igjen.';
       const free = (kind === 'path' || kind === 'ship') && s.freeRoads > 0;
       if (!free && !has(pl.res, COST[kind])) return 'Ikke nok ressurser.';
       if (kind === 'farm' && !canPlaceFarm(s, p, at, false)) return 'Ugyldig plass.';
-      if (kind === 'town' && !(s.buildings[at] && s.buildings[at].p === p && s.buildings[at].k === 'farm')) return 'Oppgrader en av dine gårder.';
+      if (kind === 'town' && !(s.buildings[at] && s.buildings[at].p === p && s.buildings[at].k === 'farm')) return `Oppgrader en av dine ${W.farm[2]}.`;
       if ((kind === 'path' || kind === 'ship') && !canPlaceRoad(s, p, at, kind)) return 'Ugyldig plass.';
       if (free) { s.freeRoads--; if (s.phase === 'roadbuild' && s.freeRoads === 0) s.phase = 'main'; }
       else pay(pl.res, COST[kind]);
@@ -367,8 +352,7 @@ function step(s, a) {
       if (kind === 'town') { s.buildings[at] = { p, k: 'town' }; pl.left.farm++; }
       else if (kind === 'farm') s.buildings[at] = { p, k: 'farm' };
       else { s.roads[at] = { p, k: kind }; reveal(s, g, at, p); }
-      const names = { path: 'en sti', ship: 'et skip', farm: 'en gård', town: 'en borg' };
-      log(s, `${pl.name} bygde ${names[kind]}.`);
+      log(s, `${pl.name} bygde ${W[kind][3]}.`);
       updateLongest(s);
       return;
     }
@@ -382,7 +366,7 @@ function step(s, a) {
       log(s, `🎲 ${pl.name} kastet ${sum}.`);
       let ev = null;
       if (s.opts.events) ev = applyEvent(s);
-      if (sum === 7) { log(s, 'Trollet våkner!'); afterSeven(s); s.after = 'main'; }
+      if (sum === 7) { log(s, W.wakes); afterSeven(s); s.after = 'main'; }
       else { if (ev !== 'storm') produce(s, sum); s.phase = 'main'; }
       return;
     }
@@ -400,7 +384,7 @@ function step(s, a) {
       if (!isTurn || s.phase !== 'troll') return 'Ikke nå.';
       if (a.tile === s.troll || !s.tiles[a.tile] || !isLand(s.tiles[a.tile].t)) return 'Velg et annet landfelt.';
       s.troll = a.tile;
-      log(s, `${pl.name} flyttet trollet til ${TILE[s.tiles[a.tile].t].name.toLowerCase()}.`);
+      log(s, `${pl.name} flyttet ${W.robber} til ${TILE[s.tiles[a.tile].t].name.toLowerCase()}.`);
       const t = stealTargets(s, p);
       if (t.length === 0) s.phase = s.after || 'main';
       else if (t.length === 1) doSteal(s, p, t[0]);
@@ -419,7 +403,7 @@ function step(s, a) {
       if (!has(pl.res, COST.card)) return 'Ikke nok ressurser.';
       pay(pl.res, COST.card);
       pl.fresh.push(s.deck.pop());
-      log(s, `${pl.name} kjøpte et sagakort.`);
+      log(s, `${pl.name} kjøpte et ${W.cardL}.`);
       return;
     }
     case 'playCard': {
@@ -437,7 +421,7 @@ function step(s, a) {
         pl.shields++;
         if (pl.shields >= 3 && pl.shields > (s.army.p >= 0 ? s.army.n : 0) && s.army.p !== p) {
           s.army = { p, n: pl.shields };
-          log(s, `${pl.name} har nå «Sterkeste skjoldborg».`);
+          log(s, `${pl.name} har nå «${W.army}».`);
         } else if (s.army.p === p) s.army.n = pl.shields;
         s.after = s.phase;
         s.phase = 'troll';
