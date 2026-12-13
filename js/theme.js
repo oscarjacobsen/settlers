@@ -44,7 +44,7 @@ export const THEMES = {
   },
   classic: {
     label: 'Klassisk', desc: 'Klassisk ressursbrett: tømmer, murstein, korn, ull og malm',
-    res: { wood: ['Tømmer', '🪵'], stone: ['Murstein', '🧱'], grain: ['Korn', '🌾'], fish: ['Ull', '🐑'], iron: ['Malm', '⛏️'] },
+    res: { wood: ['Tømmer', '🪵'], stone: ['Murstein', '🧱'], grain: ['Korn', '🌾'], fish: ['Ull', '🐑'], iron: ['Malm', '🪨'] },
     tile: { forest: 'Skog', hills: 'Teglverk', field: 'Kornåker', fjord: 'Beitemark', bog: 'Fjell', glacier: 'Ødemark' },
     w: {
       path: ['Vei', 'veien', 'veier', 'en vei'], farm: ['Landsby', 'landsbyen', 'landsbyer', 'en landsby'],
