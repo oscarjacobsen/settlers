@@ -34,7 +34,8 @@ export function newGame({ names, sea = false, events = false, vp, ai = [], speed
   const n = names.length;
   const board = generateBoard({ players: n, sea });
   const deck = shuffle(Object.entries(DECK).flatMap(([k, c]) => Array(c).fill(k)));
-  const order = [...Array(n).keys()];
+  const first = Math.floor(Math.random() * n); // tilfeldig hvem som begynner
+  const order = [...Array(n).keys()].map((i) => (first + i) % n);
   return {
     v: 1,
     opts: { players: n, sea, events, vp: vp || (sea ? 12 : 10), speed, theme },
@@ -44,12 +45,12 @@ export function newGame({ names, sea = false, events = false, vp, ai = [], speed
     })),
     tiles: board.tiles, harbours: board.harbours, troll: board.troll, fogNums: board.fogNums,
     buildings: {}, roads: {},
-    turn: 0, phase: 'setup', round: 1,
+    turn: first, phase: 'setup', round: 1, first,
     setup: { order: [...order, ...order.slice().reverse()], step: 0, need: 'farm', lastV: -1 },
     dice: null, deck, eventDeck: events ? newEventDeck() : [], event: null,
     played: false, market: false, freeRoads: 0, after: null,
     discard: {}, trade: null, longest: { p: -1, len: 0 }, army: { p: -1, n: 0 },
-    log: [{ m: W.start }], winner: -1,
+    log: [{ m: `${W.start} ${names[first]} begynner (trukket tilfeldig).` }], winner: -1,
   };
 }
 
@@ -280,7 +281,7 @@ function nextTurn(s) {
   p.cards.push(...p.fresh);
   p.fresh = [];
   s.turn = (s.turn + 1) % s.players.length;
-  if (s.turn === 0) s.round++;
+  if (s.turn === (s.first ?? 0)) s.round++;
   s.phase = 'roll';
   s.dice = null; s.played = false; s.market = false; s.freeRoads = 0; s.trade = null; s.event = null;
   log(s, `— ${s.players[s.turn].name} sin tur.`);
@@ -332,8 +333,8 @@ function step(s, a) {
         s.setup.need = 'farm';
         if (s.setup.step >= s.setup.order.length) {
           s.phase = 'roll';
-          s.turn = 0;
-          log(s, `Oppsett ferdig. ${s.players[0].name} starter.`);
+          s.turn = s.first ?? 0;
+          log(s, `Oppsett ferdig. ${s.players[s.turn].name} starter.`);
         }
         return;
       }
