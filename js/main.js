@@ -698,6 +698,7 @@ function gameScreen() {
   $('#app').innerHTML = `<div class="game">
     <div class="boardwrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
       <button class="menubtn" data-a="menu" title="Meny">☰</button>
+      <div id="gstatus" class="gstatus"></div>
       <div id="confirm" class="confirmbar" hidden></div>
       <div class="zoom"><button data-z="1.25">＋</button><button data-z="0.8">－</button><button data-z="0">⟲</button></div>
       </div>
@@ -753,6 +754,9 @@ function refresh() {
   const s = app.state;
   if (!s || !$('#board')) return;
   setTheme(s.opts.theme);
+  if (app.pick && (E.currentActor(s) !== app.pick.pid || s.played || !['main', 'roll'].includes(s.phase))) app.pick = null;
+  const gs = $('#gstatus');
+  if (gs) gs.innerHTML = boardStatus(s);
   const v = viewer();
   const act = E.currentActor(s);
   const myTurn = mine(act);
@@ -936,6 +940,28 @@ function passDevice(pl) {
   });
 }
 
+// Spillstatus øverst på brettet – lik for alle: hvem gjør hva nå, og hva som skjedde sist
+function boardStatus(s) {
+  const act = E.currentActor(s);
+  const P = (i) => `<b style="color:${s.players[i].color}">${esc(s.players[i].name)}</b>`;
+  const a = P(act);
+  const last = [...s.log].reverse().find((l) => !/^—/.test(l.m))?.m || '';
+  const lastCard = /spilte «/.test(last) ? last.match(/«(.+)»/)[1] : '';
+  let now = '';
+  const res = (o) => Object.entries(o).filter(([, n]) => n).map(([r, n]) => `${n} ${RES_ICON[r]}`).join(' ');
+  if (s.phase === 'over') now = `🏆 ${P(s.winner)} har vunnet!`;
+  else if (s.phase === 'setup') now = `🏗 ${a} plasserer ${s.setup.need === 'farm' ? W.farm[3] : W.path[3]}`;
+  else if (s.phase === 'roll') now = `🎲 ${a} skal kaste terningene`;
+  else if (s.phase === 'discard') now = `✋ ${W.Robber}! Venter på at ${Object.keys(s.discard).map((i) => P(+i)).join(', ')} kaster kort`;
+  else if (s.phase === 'troll') now = lastCard ? `${CARD_ICON.shield} ${a} spilte «${esc(lastCard)}» og skal flytte ${W.robber} nå` : `🎲 ${a} slo 7 og skal flytte ${W.robber} nå`;
+  else if (s.phase === 'steal') now = `🫳 ${a} velger hvem som skal miste et kort`;
+  else if (s.phase === 'roadbuild') now = `🛠 ${a} bygger ${s.freeRoads} gratis ${s.freeRoads === 1 ? W.path[0].toLowerCase() : W.path[2]}`;
+  else if (s.trade) now = `🤝 ${P(s.trade.from)} tilbyr ${res(s.trade.give)} for ${res(s.trade.get)} – venter på svar`;
+  else if (app.pick && app.pick.pid === act) now = `${CARD_ICON[app.pick.card]} ${a} spilte «${esc(E.CARDS[app.pick.card].name)}» og velger ressurs${app.pick.n > 1 ? 'er' : ''}`;
+  else if (s.phase === 'main') now = `▶ ${a} sin tur: bygger, handler eller avslutter`;
+  return `<div class="gs-now">${now}</div>${last && s.phase !== 'over' && !(s.phase === 'troll' && lastCard) ? `<div class="gs-last">${esc(last)}</div>` : ''}`;
+}
+
 function statusText(s, v, act, myTurn) {
   const an = esc(s.players[act].name);
   if (s.phase === 'over') return `🏆 ${esc(s.players[s.winner].name)} har vunnet!`;
@@ -972,8 +998,10 @@ function panelHtml(s, v, act, myTurn, mode) {
   // handelsforslag: vis på hånden hva du får (+, grønn) og gir (−, rød) hvis handelen gjennomføres
   const tr = s.trade;
   const tIn = tr ? (tr.from === v ? tr.get : tr.give) : {}, tOut = tr ? (tr.from === v ? tr.give : tr.get) : {};
-  const res = RES.map((r) => { const g = gainOf(v, r); const ti = tIn[r] || 0, to = tOut[r] || 0;
-    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
+  const pk = app.pick && app.pick.pid === v ? app.pick : null;
+  const pkN = (r) => (pk ? pk.sel.filter((x) => x === r).length : 0);
+  const res = RES.map((r) => { const g = gainOf(v, r); const ti = (tIn[r] || 0) + (pk && pk.card === 'harvest' ? pkN(r) : 0), to = tOut[r] || 0;
+    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${pk && pk.card === 'claim' && pkN(r) ? '<i class="tbadge in">✔</i>' : ''}${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
@@ -1008,7 +1036,9 @@ function panelHtml(s, v, act, myTurn, mode) {
     <h4>${esc(me.name)} sin hånd ${app.mode === 'local' ? `<button class="tiny" data-a="hide">${app.hideHand ? 'Vis' : 'Skjul'}</button>` : ''}</h4>
     ${showHand && !s.trade && s.declined && mine(s.declined.p) && app.declUntil > Date.now() ? '<div class="declined">✖ Handel avslått <small>Ingen godtok tilbudet ditt</small></div>' : ''}
     ${showHand ? handTradeBar(s, v) : ''}
-    ${showHand ? `<div class="hand">${res}</div>${canAct ? '<div class="draghint">Tips: dra en ressurs over på en annen for å bytte med banken</div>' : ''}` : '<div class="muted">Skjult</div>'}
+    ${pk ? `<div class="pickbar"><b>${CARD_ICON[pk.card]} ${E.CARDS[pk.card].name}:</b> ${pk.card === 'harvest' ? `trykk på ressursene du vil ta fra banken (${pk.sel.length}/2)` : 'trykk på ressursen alle andre skal gi deg'}
+      <span>${pk.sel.length ? '<button class="tiny" data-a="pickundo">Angre</button>' : ''}<button class="tiny" data-a="pickcancel">Avbryt</button></span></div>` : ''}
+    ${showHand ? `<div class="hand ${pk ? 'picking' : ''}">${res}</div>${canAct ? '<div class="draghint">Tips: dra en ressurs over på en annen for å bytte med banken</div>' : ''}` : '<div class="muted">Skjult</div>'}
     <div class="dicerow ${app.diceAnim ? 'rolling' : ''}">
       <div class="dice2">${dieSvg(s.dice?.[0])}${dieSvg(s.dice?.[1])}</div>
       <div class="dsum">${s.dice ? `<b>${s.dice[0] + s.dice[1]}</b>` : '<span class="muted small">Ikke kastet</span>'}</div>
@@ -1181,7 +1211,7 @@ function confirmPlacement(ok) {
   document.addEventListener('pointerdown', (e) => {
     const tile = e.target.closest('.hand .res[data-r]');
     const s = app.state;
-    if (!tile || !s || s.phase !== 'main') return;
+    if (!tile || !s || s.phase !== 'main' || app.pick) return;
     const pid = E.currentActor(s);
     if (!mine(pid) || viewer() !== pid) return;
     const r = tile.dataset.r;
@@ -1252,6 +1282,21 @@ function onPanelClick(e) {
   const s = app.state;
   if (!s) return;
   const act = E.currentActor(s);
+  if (app.pick) {
+    const rr = e.target.closest('.hand .res[data-r]');
+    if (e.target.closest('[data-a=pickcancel]')) { app.pick = null; return refresh(); }
+    if (e.target.closest('[data-a=pickundo]')) { app.pick.sel.pop(); return refresh(); }
+    if (rr) {
+      const pk = app.pick;
+      pk.sel.push(rr.dataset.r);
+      if (pk.sel.length >= pk.n) {
+        app.pick = null;
+        const [r1, r2] = pk.sel;
+        dispatch(pk.card === 'harvest' ? { type: 'playCard', pid: pk.pid, card: pk.card, r1, r2 } : { type: 'playCard', pid: pk.pid, card: pk.card, r1 });
+      } else refresh();
+      return;
+    }
+  }
   const el = e.target.closest('[data-a],[data-build],[data-play],[data-respond],[data-confirm]');
   if (!el) return;
   const d = el.dataset;
@@ -1370,8 +1415,8 @@ function cardPreview(card, fresh, pid) {
 }
 
 function playCard(card, pid) {
-  if (card === 'harvest') return resPicker(`${E.CARDS.harvest.name}: velg 2 ressurser`, 2, ([a, b]) => dispatch({ type: 'playCard', pid, card, r1: a, r2: b }));
-  if (card === 'claim') return resPicker(`${E.CARDS.claim.name}: velg ressurs`, 1, ([a]) => dispatch({ type: 'playCard', pid, card, r1: a }));
+  // ressursvalg skjer ved å trykke rett på ressursene i hånden
+  if (card === 'harvest' || card === 'claim') { app.pick = { card, pid, n: card === 'harvest' ? 2 : 1, sel: [] }; return refresh(); }
   dispatch({ type: 'playCard', pid, card });
 }
 

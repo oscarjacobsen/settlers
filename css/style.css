@@ -323,3 +323,17 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .cardghost { font-size: 1em; background: #3a2a4a; color: #fff; border-color: #c9a0ff; margin: -20px 0 0 -40px; }
 #board.cardover { outline: 4px dashed #c9a0ff; outline-offset: -8px; border-radius: 12px; }
 .card.stack:not(.vp) { position: relative; margin-right: calc(.15em + var(--stack) * 4px); box-shadow: calc(var(--stack) * 2px) calc(var(--stack) * -2px) 0 -1px #2a1e36, calc(var(--stack) * 4px) calc(var(--stack) * -4px) 0 -2px #4e3a64; }
+
+/* spillstatus øverst på brettet */
+.gstatus { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 150px); z-index: 4; pointer-events: none; text-align: center; background: rgba(8, 22, 34, .86); border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: .35em .9em; box-shadow: 0 4px 14px #0008; }
+.gstatus:empty { display: none; }
+.gs-now { font-weight: 700; font-size: .95em; line-height: 1.25; }
+.gs-now b { text-shadow: 0 0 2px #000, 0 0 4px #000; }
+.gs-last { font-size: .75em; color: var(--muted); margin-top: .1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) { .gstatus { top: 6px; max-width: calc(100% - 130px); padding: .25em .6em; } .gs-now { font-size: .82em; } }
+
+/* velg ressurser rett i hånden */
+.pickbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3em; background: #2d4a1f; border: 2px solid #6fd16a; border-radius: 10px; padding: .35em .6em; margin-bottom: .3em; font-size: .9em; }
+.pickbar button { margin: 0 0 0 .3em; }
+.hand.picking .res { cursor: pointer; box-shadow: 0 0 0 2px #6fd16a inset; animation: pickpulse 1.2s infinite; }
+@keyframes pickpulse { 50% { box-shadow: 0 0 0 3px #b6ff9a inset, 0 0 10px #6fd16a; } }
