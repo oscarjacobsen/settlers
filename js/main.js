@@ -55,6 +55,7 @@ function closeModals() { document.querySelectorAll('.modal-wrap').forEach((m) =>
 // ================= Skjermer =================
 function screen(html) {
   closeModals();
+  document.querySelector(".rotate")?.remove();
   $('#app').innerHTML = html;
 }
 
@@ -758,6 +759,7 @@ function gameScreen() {
   $('#board').addEventListener('click', onBoardClick);
   $('#confirm').addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { e.stopPropagation(); confirmPlacement(c === 'ok'); } });
   setupZoom($('.boardwrap'), $('#board'));
+  landscapeHint();
   $('#app').onclick = onPanelClick;
   refresh();
 }
@@ -981,6 +983,24 @@ function flyResources(s) {
 }
 
 // Mobil: gi panelet akkurat nok høyde til at alt ned til «Avslutt tur» synes; resten av skjermen går til brettet
+// Mobil: spillet spilles liggende. Installert app låses til liggende der det støttes; ellers vises et hint i stående.
+function landscapeHint() {
+  try { window.screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) { /* ikke støttet */ }
+  const phone = Math.min(window.screen.width, window.screen.height) < 600 && (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches);
+  let el = $('.rotate');
+  const portrait = innerHeight > innerWidth;
+  const show = phone && portrait && $('#board') && !sessionStorage.getItem('fjordheim-portrait');
+  if (!show) { el?.remove(); return; }
+  if (el) return;
+  el = document.createElement('div');
+  el.className = 'rotate';
+  el.innerHTML = `<div class="rot-ico">📱↻</div><h3>Snu mobilen</h3><p>Spillet spilles liggende – da får brettet mye bedre plass.</p><button data-r="ok">Spill stående likevel</button>`;
+  el.onclick = (e) => { if (e.target.closest('[data-r=ok]')) { sessionStorage.setItem('fjordheim-portrait', '1'); el.remove(); } };
+  document.body.appendChild(el);
+}
+window.addEventListener('resize', () => landscapeHint());
+window.addEventListener('orientationchange', () => setTimeout(landscapeHint, 200));
+
 function fitPanel() {
   const game = $('.game'), panel = $('#panel'), end = $('[data-a=end]');
   if (!game || !panel || !end) return;

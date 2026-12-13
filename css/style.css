@@ -381,3 +381,8 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
   .undobtn { font-size: .82em; padding: .25em; margin: .2em 0; }
   .lost { font-size: .85em; padding: .3em .6em; }
 }
+.rotate { position: fixed; inset: 0; z-index: 80; background: rgba(8, 22, 34, .96); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 2em; gap: .4em; }
+.rot-ico { font-size: 4em; animation: rot 2s ease-in-out infinite; }
+@keyframes rot { 0%, 20% { transform: rotate(0); } 50%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+.rotate h3 { color: var(--accent); margin: .2em 0; font-size: 1.5em; }
+.rotate p { color: var(--muted); max-width: 22em; }
