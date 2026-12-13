@@ -290,10 +290,29 @@ function nextTurn(s) {
 // ---------- hovedfunksjon ----------
 export function apply(state, a) {
   setTheme(state.opts.theme);
+  // angre: siste utplassering kan tas tilbake av den som bygde, så lenge ingenting annet har skjedd
+  if (a.type === 'undo') {
+    const u = state.undo;
+    if (!u || u.p !== a.pid) return { state, error: 'Det er ingenting å angre.' };
+    const r = structuredClone(u.snap);
+    r.rollId = state.rollId; // ikke spill av terningkast-animasjonen på nytt
+    log(r, `${state.players[a.pid].name} angret plasseringen av ${u.what}.`);
+    return { state: r, error: null };
+  }
   const s = structuredClone(state);
+  delete s.undo;
   const err = step(s, a);
   if (err) return { state, error: err };
   if (s.phase !== 'over') checkWin(s);
+  if (a.type === 'build' && s.phase !== 'over') {
+    const fog = (x) => x.tiles.filter((t) => t.t === 'fog').length;
+    // har byggingen avslørt ukjent farvann, kan den ikke angres (man har sett hva som lå der)
+    if (fog(s) === fog(state)) {
+      const snap = structuredClone(state);
+      delete snap.undo;
+      s.undo = { p: a.pid, what: W[a.kind][3], snap };
+    }
+  }
   return { state: s, error: null };
 }
 

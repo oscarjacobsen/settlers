@@ -1030,6 +1030,7 @@ function panelHtml(s, v, act, myTurn, mode) {
     <div class="players">${players}</div>
     ${app.mode === 'host' && app.conns.some((c) => !c.conn) ? `<div class="offline">🔴 Frakoblet: ${app.conns.filter((c) => !c.conn).map((c) => esc(c.name)).join(', ')}${app.hostKind === 'lan' ? ' <button class="tiny" data-a="addlan">Koble til (QR)</button>' : ' – kobler til igjen automatisk når de åpner spillet'}</div>` : ''}
     <div class="status">${statusText(s, v, act, myTurn)}</div>
+    ${s.undo && mine(s.undo.p) && viewer() === s.undo.p ? `<button class="undobtn" data-a="undo">↶ Angre plasseringen av ${esc(s.undo.what)}</button>` : ''}
     <div class="dicebar">
       ${s.phase === 'setup' && myTurn && s.opts.sea && s.setup.need === 'path' ? `<button data-a="toggleship">${app.build === 'ship' ? `Bygg ${W.path[0].toLowerCase()} i stedet` : 'Bygg skip i stedet'}</button>` : ''}
       ${s.phase === 'roadbuild' && myTurn ? `${s.opts.sea ? `<button data-a="toggleship">${app.build === 'ship' ? W.path[0] : 'Skip'}</button>` : ''}<button data-a="endroadbuild">Ferdig</button>` : ''}
@@ -1333,6 +1334,7 @@ function onPanelClick(e) {
   if (d.respond) { const [p, ok] = d.respond.split(':'); return dispatch({ type: 'respond', pid: +p, accept: ok === '1' }); }
   if (d.confirm) return dispatch({ type: 'confirm', pid: s.trade.from, with: +d.confirm });
   switch (d.a) {
+    case 'undo': app.pending = null; return dispatch({ type: 'undo', pid: s.undo.p });
     case 'roll': return dispatch({ type: 'roll', pid: act });
     case 'end': app.build = null; return dispatch({ type: 'endTurn', pid: act });
     case 'buy': return dispatch({ type: 'buyCard', pid: act });

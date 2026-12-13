@@ -337,3 +337,4 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .pickbar button { margin: 0 0 0 .3em; }
 .hand.picking .res { cursor: pointer; box-shadow: 0 0 0 2px #6fd16a inset; animation: pickpulse 1.2s infinite; }
 @keyframes pickpulse { 50% { box-shadow: 0 0 0 3px #b6ff9a inset, 0 0 10px #6fd16a; } }
+.undobtn { display: block; width: 100%; margin: .3em 0; background: #4a3a1a; border-color: #d9a441; color: #ffe7b0; font-weight: 700; }
