@@ -279,7 +279,9 @@ const costTxt = (c) => Object.entries(c).map(([r, n]) => `${n} ${RES_ICON[r]} ${
 
 // ================= Nettspill: vert =================
 function leaveNet() {
-  clearTimeout(app.retryT); app.retryT = null; clearInterval(app.pingT); app.reconnecting = false;
+  app.netGen = (app.netGen || 0) + 1; // gamle tilkoblingsforsøk som fortsatt pågår, blir forkastet
+  clearTimeout(app.retryT); app.retryT = null; clearInterval(app.pingT); app.reconnecting = false; app.kick = null;
+  document.querySelector('.lost.net')?.remove();
   app.conns.forEach((c) => c.conn?.close());
   app.conns = [];
   if (app.host) app.host.close();
@@ -595,13 +597,21 @@ function connectedToHost(conn) {
   app.mode = 'client';
   app.host = conn;
   app.lastMsg = Date.now();
-  app.reconnecting = false;
-  $('.lost')?.remove();
-  if (app.code) localStorage.setItem(JOINED, JSON.stringify({ code: app.code, at: Date.now() }));
+  app.reconnecting = false; app.kick = null;
+  clearTimeout(app.retryT);
+  $('.lost.net')?.remove();
+  const saveJoined = () => { if (app.code) localStorage.setItem(JOINED, JSON.stringify({ code: app.code, at: Date.now() })); };
+  saveJoined();
   startPing();
+  let lastSave = Date.now();
   conn.onMessage((m) => {
+    if (app.host !== conn) return; // gammel forbindelse
     app.lastMsg = Date.now();
-    if (m.t === 'lobby') screen(`<div class="page"><h2>Koblet til!</h2><p>Venter på at verten starter spillet…</p><button data-a="back">Forlat</button></div>`);
+    if (app.lastMsg - lastSave > 60000) { lastSave = app.lastMsg; saveJoined(); }
+    if (m.t === 'lobby') {
+      screen(`<div class="page"><h2>Koblet til!</h2><p>Venter på at verten starter spillet…</p><button data-a="back">Forlat</button></div>`);
+      $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) { localStorage.removeItem(JOINED); home(); } };
+    }
     if (m.t === 'welcome') app.me = m.pid;
     if (m.t === 'err') toast(m.msg, 5000);
     if (m.t === 'state') {
@@ -612,37 +622,66 @@ function connectedToHost(conn) {
   });
   conn.onClose(() => { if (app.host === conn) lostHost(); });
   conn.send({ t: 'hello', name, cid: CID });
-  $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) home(); };
+  // NB: klikkhåndteringen i spillet (onPanelClick) skal ikke overskrives ved gjenoppkobling
+  if (!$('#board')) $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) { localStorage.removeItem(JOINED); home(); } };
 }
 
-// Klient: mistet verten – prøv automatisk igjen med samme romkode
+// Klient: mistet verten – prøv automatisk igjen med samme romkode.
+// Etter en stund uten hell stopper forsøkene, og brukeren velger selv. «Til hovedmenyen» virker alltid.
+const MAX_TRIES = 8;
 function lostHost() {
   if (app.reconnecting || app.mode !== 'client') return;
   app.reconnecting = true;
-  try { app.host?.close(); } catch (e) { /* */ }
+  const old = app.host;
   app.host = null;
+  try { old?.close(); } catch (e) { /* */ }
   if (!app.code) { // lokalt nett: må skanne ny kode
-    banner('Mistet forbindelsen til verten. Be verten trykke ☰ → «Koble til spiller», og skann koden på nytt.', [['lan', 'Skann ny kode'], ['home', 'Til menyen']]);
+    banner('Mistet forbindelsen til verten. Be verten trykke ☰ → «Koble til spiller», og skann koden på nytt.', [['lan', 'Skann ny kode'], ['home', 'Til hovedmenyen']]);
     return;
   }
-  let tries = 0;
+  reconnectLoop((tries, msg) => banner(`Mistet forbindelsen. Kobler til rom ${esc(app.code)} igjen… ${msg ? `<small>${esc(msg)}</small>` : ''} (forsøk ${tries}/${MAX_TRIES})`, [['retry', 'Prøv nå'], ['home', 'Til hovedmenyen']]),
+    () => banner(`Får ikke kontakt med verten i rom ${esc(app.code)}. Sjekk at verten har spillet åpent og er på nett.`, [['retry', 'Prøv igjen'], ['home', 'Til hovedmenyen']]),
+    () => toast('Tilkoblet igjen!'));
+}
+
+// felles gjenoppkoblingsløkke for klienten
+function reconnectLoop(onTry, onGiveUp, onOk) {
+  const gen = app.netGen;
+  let tries = 0, busy = false;
+  clearTimeout(app.retryT);
   const attempt = async () => {
-    if (app.mode !== 'client' || !app.reconnecting) return;
+    if (gen !== app.netGen || busy) return;
+    clearTimeout(app.retryT);
+    busy = true;
     tries++;
-    banner(`Mistet forbindelsen. Kobler til rom ${esc(app.code)} igjen… (forsøk ${tries})`, [['home', 'Til menyen']]);
-    try { connectedToHost(await N.joinOnline(app.code)); toast('Tilkoblet igjen!'); }
-    catch (e) { app.retryT = setTimeout(attempt, Math.min(10000, 2000 * tries)); }
+    onTry(tries, app.lastErr);
+    try {
+      const conn = await N.joinOnline(app.code);
+      if (gen !== app.netGen) { try { conn.close(); } catch (e) { /* */ } return; } // brukeren har gått videre
+      app.lastErr = '';
+      connectedToHost(conn);
+      onOk();
+    } catch (e) {
+      if (gen !== app.netGen) return;
+      app.lastErr = e?.message || String(e);
+      busy = false;
+      if (tries >= MAX_TRIES) { app.kick = () => { tries = 0; attempt(); }; onGiveUp(); return; }
+      app.retryT = setTimeout(attempt, Math.min(6000, 1500 + 1000 * tries));
+    }
   };
+  // «Prøv nå», og når appen blir synlig eller får nett igjen: prøv straks
+  app.kick = () => { if (tries >= MAX_TRIES) tries = 0; attempt(); };
   attempt();
 }
 
 function banner(html, btns) {
-  let el = $('.lost');
-  if (!el) { el = document.createElement('div'); el.className = 'lost'; document.body.appendChild(el); }
-  el.innerHTML = `<div>${html}</div>${btns.map(([a, l]) => `<button data-lost="${a}">${l}</button>`).join('')}`;
+  let el = $('.lost.net');
+  if (!el) { el = document.createElement('div'); el.className = 'lost net'; document.body.appendChild(el); }
+  el.innerHTML = `<div>${html}</div>${btns.map(([a, l]) => `<button data-lost="${a}" class="${a === 'home' ? '' : 'primary'}">${l}</button>`).join('')}`;
   el.onclick = (e) => {
     const a = e.target.closest('[data-lost]')?.dataset.lost;
-    if (a === 'home') { el.remove(); localStorage.removeItem(JOINED); home(); }
+    if (a === 'home') { el.remove(); localStorage.removeItem(JOINED); app.state = null; home(); }
+    if (a === 'retry') app.kick?.();
     if (a === 'lan') { el.remove(); const st = app.state; lanGuest(); app.state = st; }
   };
 }
@@ -650,19 +689,16 @@ function banner(html, btns) {
 function rejoinGame(code) {
   leaveNet();
   app.code = code;
-  screen(`<div class="page"><h2>Kobler til rom ${esc(code)} igjen…</h2><p class="muted" id="st">Venter på verten.</p><button data-a="back">Avbryt</button></div>`);
-  let tries = 0, stop = false;
-  $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) { stop = true; localStorage.removeItem(JOINED); home(); } };
-  const attempt = async () => {
-    if (stop) return;
-    tries++;
-    try { connectedToHost(await N.joinOnline(code)); }
-    catch (e) {
-      if ($('#st')) $('#st').textContent = `${e.message || e} Prøver igjen… (forsøk ${tries})`;
-      app.retryT = setTimeout(attempt, Math.min(10000, 2000 * tries));
-    }
+  app.mode = 'client';
+  screen(`<div class="page"><h2>Kobler til rom ${esc(code)} igjen…</h2><p class="muted" id="st">Venter på verten.</p>
+    <button class="big primary" data-a="retry">🔄 Prøv nå</button><button class="big" data-a="back">🏠 Til hovedmenyen</button></div>`);
+  $('#app').onclick = (e) => {
+    if (e.target.closest('[data-a=back]')) { localStorage.removeItem(JOINED); home(); }
+    if (e.target.closest('[data-a=retry]')) app.kick?.();
   };
-  attempt();
+  reconnectLoop((tries, msg) => { if ($('#st')) $('#st').textContent = `${msg ? msg + ' ' : ''}Prøver… (forsøk ${tries}/${MAX_TRIES})`; },
+    () => { if ($('#st')) $('#st').textContent = `Får ikke kontakt med verten. ${app.lastErr || ''} Sjekk at verten har spillet åpent, og trykk «Prøv nå» – eller gå til hovedmenyen.`; },
+    () => {});
 }
 
 // ================= Handlinger =================
@@ -1542,11 +1578,21 @@ function rulesShort() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
-  if (app.mode === 'client' && app.code && !app.reconnecting && (!app.host || !app.host.open || Date.now() - (app.lastMsg || 0) > 8000)) lostHost();
+  if (app.mode === 'client' && app.code) {
+    if (app.reconnecting || !app.host) app.kick?.();
+    else if (!app.host.open || Date.now() - (app.lastMsg || 0) > 8000) {
+      // forbindelsen kan fortsatt leve: vent litt på en melding før vi kobler på nytt
+      const t0 = Date.now();
+      setTimeout(() => { if (app.mode === 'client' && app.host && !app.reconnecting && (!app.host.open || (app.lastMsg || 0) < t0)) lostHost(); }, 2500);
+    }
+  }
 });
 window.addEventListener('online', () => {
   if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
-  if (app.mode === 'client' && app.code && !app.reconnecting && (!app.host || !app.host.open)) lostHost();
+  if (app.mode === 'client' && app.code) {
+    if (app.reconnecting || !app.host) app.kick?.();
+    else if (!app.host.open) lostHost();
+  }
 });
 
 // ================= Oppstart =================
@@ -1606,6 +1652,6 @@ if (params.get('join')) {
   const c = params.get('join').toUpperCase();
   const prev = readJson(JOINED);
   if (prev && prev.code === c) rejoinGame(c); else joinScreen(c);
-} else if (readJson(JOINED)) rejoinGame(readJson(JOINED).code);
-else if (readJson(HOSTED)) rehost(readJson(HOSTED));
+} else if (readJson(JOINED) && Date.now() - (readJson(JOINED).at || 0) < 6 * 3600e3) rejoinGame(readJson(JOINED).code);
+else if (readJson(HOSTED) && Date.now() - (readJson(HOSTED).at || 0) < 6 * 3600e3) rehost(readJson(HOSTED));
 else home();

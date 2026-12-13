@@ -2,6 +2,12 @@
 //  1) PeerJS (internett / samme nett med internett) – romkode via gratis signalserver
 //  2) Manuell WebRTC (lokalt nett uten internett) – tilbud/svar via QR-kode eller tekst
 const PREFIX = 'fjordheim-v1-';
+// Valgfri egen signalserver (brukes i tester): localStorage 'fjordheim-peerserver' = {"host":"localhost","port":9000,"path":"/","secure":false}
+function peerOpts() {
+  const o = { debug: 1 };
+  try { Object.assign(o, JSON.parse(localStorage.getItem('fjordheim-peerserver') || 'null') || {}); } catch (e) { /* */ }
+  return o;
+}
 
 function wrapPeerJs(dc) {
   const h = { msg: () => {}, close: () => {} };
@@ -46,7 +52,7 @@ export function openRoom(code, onConn, onState = () => {}) {
     if (dead) return;
     if (!window.Peer) { onState('error', new Error('Nettverksbiblioteket mangler.')); return; }
     try { peer?.destroy(); } catch (e) { /* */ }
-    const p = new window.Peer(PREFIX + code, { debug: 1 });
+    const p = new window.Peer(PREFIX + code, peerOpts());
     peer = p;
     p.on('open', () => { if (p !== peer) return; opened = true; onState('open'); });
     p.on('connection', (dc) => dc.on('open', () => onConn(wrapPeerJs(dc))));
@@ -74,7 +80,7 @@ export function openRoom(code, onConn, onState = () => {}) {
 export function joinOnline(code) {
   return new Promise((resolve, reject) => {
     if (!window.Peer) return reject(new Error('Nettverksbiblioteket mangler.'));
-    const peer = new window.Peer({ debug: 1 });
+    const peer = new window.Peer(peerOpts());
     const fail = (err) => { clearTimeout(t); try { peer.destroy(); } catch (e) { /* */ } reject(err); };
     const t = setTimeout(() => fail(new Error('Fant ikke spillet. Sjekk koden og nettforbindelsen.')), 15000);
     peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? new Error('Fant ikke spillet (verten er kanskje ikke tilkoblet ennå).') : e));
