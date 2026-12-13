@@ -1,5 +1,5 @@
 // Fjordheim – brett: geometri og generering
-export const RES = ['wood', 'stone', 'grain', 'fish', 'iron'];
+export const RES = ['wood', 'stone', 'fish', 'grain', 'iron'];
 export const RES_NAME = { wood: 'Tømmer', stone: 'Stein', grain: 'Korn', fish: 'Fisk', iron: 'Jern' };
 export const RES_ICON = { wood: '🪵', stone: '🪨', grain: '🌾', fish: '🐟', iron: '⚒️' };
 export const TILE = {
