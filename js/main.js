@@ -1002,7 +1002,8 @@ function panelHtml(s, v, act, myTurn, mode) {
   const pk = app.pick && app.pick.pid === v ? app.pick : null;
   const pkN = (r) => (pk ? pk.sel.filter((x) => x === r).length : 0);
   const res = RES.map((r) => { const g = gainOf(v, r); const ti = (tIn[r] || 0) + (pk && pk.card === 'harvest' ? pkN(r) : 0), to = tOut[r] || 0;
-    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${pk && pk.card === 'claim' && pkN(r) ? '<i class="tbadge in">✔</i>' : ''}${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
+    const lack = tr && tr.from !== v && (tr.get[r] || 0) > me.res[r];
+    return `<div class="res r-${r} ${g ? 'gain' : ''} ${ti ? 'tin' : ''} ${to ? 'tout' : ''} ${lack ? 'lack' : ''}" data-r="${r}" ${g ? gainDelay(v, r) : ''}>${lack ? '<i class="lackx">✖</i>' : ''}${pk && pk.card === 'claim' && pkN(r) ? '<i class="tbadge in">✔</i>' : ''}${g ? `<i class="plus" ${gainDelay(v, r)}>+${g}</i>` : ''}${ti ? `<i class="tbadge in">+${ti}</i>` : ''}${to ? `<i class="tbadge out">−${to}</i>` : ''}<span>${RES_ICON[r]}</span>${ti || to ? `<b class="tnum">${me.res[r]}<i>→</i><em class="${ti > to ? 'up' : 'down'}">${me.res[r] + ti - to}</em></b>` : `<b>${me.res[r]}</b>`}<small>${RES_NAME[r]}</small></div>`; }).join('');
   const btn = (kind, label) => {
     const ok = canAct && me.left[kind] > 0 && ((kind === 'path' || kind === 'ship') && s.freeRoads > 0 || Object.entries(E.COST[kind]).every(([r, n]) => me.res[r] >= n));
     return `<button data-build="${kind}" ${ok ? '' : 'disabled'} class="${app.build === kind ? 'on' : ''}" title="${costTxt(E.COST[kind])}">${label}<small>${Object.entries(E.COST[kind]).map(([r, n]) => RES_ICON[r].repeat(n)).join('')}</small></button>`;
@@ -1070,7 +1071,7 @@ function handTradeBar(s, v) {
   const ok = t.ok.includes(v), no = t.no.includes(v);
   const canPay = Object.entries(t.get).every(([r, n]) => s.players[v].res[r] >= n);
   return `<div class="htrade"><span><b>${esc(s.players[t.from].name)}</b> foreslår handel</span>
-    <button class="accept ${ok ? 'on' : ''}" data-respond="${v}:1" ${canPay ? '' : 'disabled title="Du har ikke nok"'}>✔ Aksepter</button>
+    ${canPay ? `<button class="accept ${ok ? 'on' : ''}" data-respond="${v}:1">✔ Aksepter</button>` : '<span class="nopay">✖ Du har ikke nok</span>'}
     <button class="decline ${no ? 'on' : ''}" data-respond="${v}:0">✖ Avslå</button></div>`;
 }
 
@@ -1091,7 +1092,7 @@ function tradeHtml(s, v) {
     // svarknappene for deg selv ligger over hånden; her vises bare status (andre lokale spillere svarer her)
     if (mine(i) && i !== v && !ok && !no) {
       const canPay = Object.entries(t.get).every(([r, n]) => p.res[r] >= n);
-      btns += `<button class="tiny ${ok ? 'on' : ''}" data-respond="${i}:1" ${canPay ? '' : 'disabled title="Du har ikke nok"'}>Godta</button><button class="tiny ${no ? 'on' : ''}" data-respond="${i}:0">Avslå</button>`;
+      btns += `${canPay ? `<button class="tiny" data-respond="${i}:1">Godta</button>` : '<span class="nopay small">Har ikke nok</span>'}<button class="tiny ${no ? 'on' : ''}" data-respond="${i}:0">Avslå</button>`;
     }
     body += `<div class="trow ${cls}"><span class="dot" style="background:${p.color}"></span><span class="tn">${esc(p.name)}</span><span class="tst">${label}</span>${btns}</div>`;
   });
