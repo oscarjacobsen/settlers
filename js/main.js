@@ -279,6 +279,7 @@ const costTxt = (c) => Object.entries(c).map(([r, n]) => `${n} ${RES_ICON[r]} ${
 
 // ================= Nettspill: vert =================
 function leaveNet() {
+  app.replaced = false;
   app.netGen = (app.netGen || 0) + 1; // gamle tilkoblingsforsøk som fortsatt pågår, blir forkastet
   clearTimeout(app.retryT); app.retryT = null; clearInterval(app.pingT); app.reconnecting = false; app.kick = null;
   document.querySelector('.lost.net')?.remove();
@@ -396,15 +397,17 @@ function hostReceive(entry, m) {
         entry.conn.send({ t: 'err', msg: free.length ? `Spillet er i gang. Bruk samme navn som før: ${free.join(', ')}` : 'Spillet har allerede startet.' });
         return;
       }
-      if (old.conn && old.conn !== entry.conn) { try { old.conn.close(); } catch (e) { /* */ } }
-      old.conn = entry.conn;
+      const nc = entry.conn, prevConn = old.conn;
+      old.conn = nc;
       old.cid = m.cid;
       entry.merged = old;
-      old.conn.onMessage((mm) => hostReceive(old, mm));
+      // samme spiller er åpnet et annet sted: si fra til den gamle, så den ikke prøver å koble til igjen (unngår evig frem og tilbake)
+      if (prevConn && prevConn !== nc) { try { prevConn.send({ t: 'replaced' }); } catch (e) { /* */ } setTimeout(() => { try { prevConn.close(); } catch (e) { /* */ } }, 300); }
+      nc.onMessage((mm) => hostReceive(old, mm));
       saveHost();
       setTimeout(refresh, 0);
-      old.conn.send({ t: 'welcome', pid: old.pid });
-      old.conn.send({ t: 'state', s: app.state });
+      nc.send({ t: 'welcome', pid: old.pid });
+      nc.send({ t: 'state', s: app.state });
       toast(`${old.name} er tilbake.`);
       return;
     }
@@ -451,7 +454,11 @@ function startPing() {
   clearInterval(app.pingT);
   app.pingT = setInterval(() => {
     if (app.mode === 'host') app.conns.forEach((c) => c.conn?.send({ t: 'ping' }));
-    else if (app.mode === 'client' && app.host && !app.reconnecting && Date.now() - app.lastMsg > 15000) lostHost();
+    else if (app.mode === 'client' && app.host && !app.reconnecting) {
+      // stille i 15 s: koble på nytt hvis kanalen er lukket; er den fortsatt åpen, gi verten 30 s (vertens mobil kan ligge i bakgrunnen)
+      const quiet = Date.now() - app.lastMsg;
+      if (quiet > 30000 || (quiet > 15000 && !app.host.open)) lostHost();
+    }
   }, 4000);
 }
 
@@ -597,7 +604,7 @@ function connectedToHost(conn) {
   app.mode = 'client';
   app.host = conn;
   app.lastMsg = Date.now();
-  app.reconnecting = false; app.kick = null;
+  app.reconnecting = false; app.kick = null; app.replaced = false;
   clearTimeout(app.retryT);
   $('.lost.net')?.remove();
   const saveJoined = () => { if (app.code) localStorage.setItem(JOINED, JSON.stringify({ code: app.code, at: Date.now() })); };
@@ -613,6 +620,13 @@ function connectedToHost(conn) {
       $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) { localStorage.removeItem(JOINED); home(); } };
     }
     if (m.t === 'welcome') app.me = m.pid;
+    if (m.t === 'replaced') {
+      app.replaced = true;
+      app.host = null;
+      clearTimeout(app.retryT); app.kick = null;
+      banner('Spillet ditt ble åpnet et annet sted (en annen fane eller app). Denne er koblet fra.', [['takeover', 'Spill her i stedet'], ['home', 'Til hovedmenyen']]);
+      return;
+    }
     if (m.t === 'err') toast(m.msg, 5000);
     if (m.t === 'state') {
       const first = !app.state;
@@ -630,7 +644,7 @@ function connectedToHost(conn) {
 // Etter en stund uten hell stopper forsøkene, og brukeren velger selv. «Til hovedmenyen» virker alltid.
 const MAX_TRIES = 8;
 function lostHost() {
-  if (app.reconnecting || app.mode !== 'client') return;
+  if (app.reconnecting || app.replaced || app.mode !== 'client') return;
   app.reconnecting = true;
   const old = app.host;
   app.host = null;
@@ -682,6 +696,7 @@ function banner(html, btns) {
     const a = e.target.closest('[data-lost]')?.dataset.lost;
     if (a === 'home') { el.remove(); localStorage.removeItem(JOINED); app.state = null; home(); }
     if (a === 'retry') app.kick?.();
+    if (a === 'takeover') { app.replaced = false; app.reconnecting = false; lostHost(); }
     if (a === 'lan') { el.remove(); const st = app.state; lanGuest(); app.state = st; }
   };
 }
@@ -1578,7 +1593,7 @@ function rulesShort() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
-  if (app.mode === 'client' && app.code) {
+  if (app.mode === 'client' && app.code && !app.replaced) {
     if (app.reconnecting || !app.host) app.kick?.();
     else if (!app.host.open || Date.now() - (app.lastMsg || 0) > 8000) {
       // forbindelsen kan fortsatt leve: vent litt på en melding før vi kobler på nytt
@@ -1589,7 +1604,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => {
   if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
-  if (app.mode === 'client' && app.code) {
+  if (app.mode === 'client' && app.code && !app.replaced) {
     if (app.reconnecting || !app.host) app.kick?.();
     else if (!app.host.open) lostHost();
   }
