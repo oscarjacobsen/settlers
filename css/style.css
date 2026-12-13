@@ -345,3 +345,39 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 .res.loss { animation: lossflash 0.6s ease-in-out 4; }
 @keyframes lossflash { 0%, 100% { background: #0f2638; box-shadow: none; } 50% { background: #7a1414; box-shadow: 0 0 14px 4px #ff3b30; } }
 .minus { position: absolute; top: -8px; right: -4px; background: #ff3b30; color: #fff; font-style: normal; font-weight: 800; border-radius: 10px; padding: 0 .4em; font-size: .9em; animation: pop 2.6s ease-out forwards; z-index: 3; }
+
+/* Mobil liggende (horisontalt): brettet til venstre, panelet til høyre */
+@media (orientation: landscape) and (max-height: 560px) {
+  .game { grid-template-columns: 1fr clamp(270px, 42vw, 380px); grid-template-rows: 100dvh !important; height: 100dvh; }
+  .panel { border-left: 1px solid #2b4a62; border-top: 0; padding: .3em .45em 1.2em; padding-right: max(.45em, env(safe-area-inset-right)); }
+  .boardwrap { min-height: 0; padding-left: env(safe-area-inset-left); }
+  .players .pl { font-size: .78em; padding: .05em .3em; }
+  .status { font-size: .8em; padding: .2em .45em; margin: .2em 0; }
+  .panel h4 { margin: .25em 0 .1em; font-size: .82em; }
+  .hand { gap: .2em; }
+  .res { padding: .15em 0; }
+  .res small { display: none; }
+  .res span { font-size: .95em; }
+  .res b { font-size: 1em; }
+  .draghint { display: none; }
+  .die { width: 32px; height: 32px; }
+  .dsum b { font-size: 1.25em; }
+  .dicerow { margin: .2em 0; padding: .15em .35em; gap: .4em; }
+  .rollbtn { padding: .35em .7em; font-size: .92em; }
+  .actions { margin-top: .2em; gap: .2em; }
+  .actions button { padding: .2em .15em; font-size: .82em; }
+  .actions button small { display: none; }
+  .card { font-size: .82em; padding: .2em .45em; }
+  .log { max-height: 90px; font-size: .74em; }
+  .pieces { font-size: .72em; }
+  .menubtn { top: 6px; left: 6px; font-size: 1.1em; padding: .2em .5em; }
+  .zoom { top: 6px; right: 6px; }
+  .zoom button { width: 2em; padding: .15em; }
+  .gstatus { top: 4px; max-width: calc(100% - 110px); padding: .15em .5em; }
+  .gs-now { font-size: .74em; }
+  .gs-last { font-size: .66em; }
+  .confirmbar { bottom: 6px; font-size: .85em; }
+  .htrade, .pickbar { font-size: .8em; padding: .2em .4em; }
+  .undobtn { font-size: .82em; padding: .25em; margin: .2em 0; }
+  .lost { font-size: .85em; padding: .3em .6em; }
+}

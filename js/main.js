@@ -984,7 +984,7 @@ function flyResources(s) {
 function fitPanel() {
   const game = $('.game'), panel = $('#panel'), end = $('[data-a=end]');
   if (!game || !panel || !end) return;
-  if (innerWidth > 800) { game.style.gridTemplateRows = ''; return; }
+  if (innerWidth > 800 || innerWidth > innerHeight) { game.style.gridTemplateRows = ''; return; } // liggende: side ved side
   const top = panel.getBoundingClientRect().top - panel.scrollTop;
   const need = Math.ceil(end.getBoundingClientRect().bottom - top + 10);
   const rows = `minmax(180px, 1fr) ${Math.min(need, Math.round(innerHeight * 0.72))}px`;
