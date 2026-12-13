@@ -28,6 +28,9 @@ jobs:
           # ny versjon hver publisering -> nettleseren oppdager endringen og oppdaterer appen selv
           sed -i "s/fjordheim-dev/fjordheim-${GITHUB_SHA::8}/" _site/sw.js
           sed -i "s#js/main.js\"#js/main.js?v=${GITHUB_SHA::8}\"#" _site/index.html
+          # alle moduler og stilark får versjon i adressen, så ingen gamle filer blir hengende i en mellomlagring
+          sed -i -E "s#from '\./([a-z]+)\.js'#from './\1.js?v=${GITHUB_SHA::8}'#" _site/js/*.js
+          sed -i "s#css/style.css\"#css/style.css?v=${GITHUB_SHA::8}\"#" _site/index.html
           sed -i "s#name=\"app-version\" content=\"dev\"#name=\"app-version\" content=\"$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}\"#" _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
