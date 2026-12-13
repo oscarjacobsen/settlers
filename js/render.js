@@ -4,7 +4,7 @@ import { COST } from './engine.js';
 import { theme, W } from './theme.js';
 import { defs, motif, token, tileFill, sideColor, DEPTH, houseD, townD, shipD, roadD, robberD } from './art.js';
 
-const S = 60; // hex-størrelse i SVG-enheter
+export const S = 60; // hex-størrelse i SVG-enheter
 const NS = 'http://www.w3.org/2000/svg';
 
 function dots(n) {

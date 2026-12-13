@@ -1,7 +1,8 @@
 // Fjordheim – app og brukergrensesnitt
 import { RES, RES_NAME, RES_ICON, TILE } from './board.js';
 import * as E from './engine.js';
-import { renderBoard } from './render.js';
+import { renderBoard, S as HEX } from './render.js';
+import { geometry } from './board.js';
 import * as N from './net.js';
 import * as AI from './ai.js';
 import { W, CARD_ICON, THEMES, setTheme } from './theme.js';
@@ -1242,13 +1243,8 @@ function confirmPlacement(ok) {
     if (!d.moved) return;
     if (!over || over.dataset.r === d.r) return;
     const to = over.dataset.r;
-    modal(`<h3>Bytte med banken?</h3><div class="swap"><span>${d.rate}× ${RES_ICON[d.r]}<small>${RES_NAME[d.r]}</small></span><b>➜</b><span>1 ${RES_ICON[to]}<small>${RES_NAME[to]}</small></span></div>
-      <div class="sc-btns"><button class="primary big" data-a="ok">✔ Bytt</button><button data-a="x">Avbryt</button></div>`, (m, close) => {
-      m.onclick = (ev) => {
-        if (ev.target.closest('[data-a=ok]')) { close(); dispatch({ type: 'bankTrade', pid: d.pid, give: d.r, get: to }); }
-        if (ev.target.closest('[data-a=x]')) close();
-      };
-    });
+    dispatch({ type: 'bankTrade', pid: d.pid, give: d.r, get: to });
+    toast(`Byttet ${d.rate}× ${RES_ICON[d.r]} ➜ 1 ${RES_ICON[to]}`);
   });
   document.addEventListener('pointercancel', end);
 })();
@@ -1275,7 +1271,39 @@ function onBoardClick(e) {
     refresh();
   } else if (tEl && s.phase === 'troll') {
     dispatch({ type: 'moveTroll', pid: act, tile: +tEl.dataset.tile });
+  } else if (!app.pickMode && s.phase === 'main' && viewer() === act) {
+    quickBuild(e, s, act);
   }
+}
+
+// Trykk rett på en ledig vei-/byggeplass eller eget hus: samme bekreftelse som når man kjøper via knappen
+function quickBuild(e, s, act) {
+  const svg = $('#board');
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return;
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(ctm.inverse());
+  const g = geometry(s.tiles);
+  const me = s.players[act];
+  const afford = (k) => me.left[k] > 0 && Object.entries(E.COST[k]).every(([r, n]) => me.res[r] >= n);
+  const kinds = ['town', 'farm', 'path', ...(s.opts.sea ? ['ship'] : [])];
+  let best = null;
+  for (const k of kinds) {
+    const lim = k === 'town' || k === 'farm' ? 26 : 22;
+    for (const at of E.validSpots(s, act, k)) {
+      let x, y;
+      if (k === 'town' || k === 'farm') ({ x, y } = g.verts[at]);
+      else { const ed = g.edges[at]; x = (g.verts[ed.a].x + g.verts[ed.b].x) / 2; y = (g.verts[ed.a].y + g.verts[ed.b].y) / 2; }
+      const d = Math.hypot(x * HEX - p.x, y * HEX - p.y);
+      if (d < lim && (!best || d < best.d)) best = { k, at, d };
+    }
+  }
+  if (!best) return;
+  if (!afford(best.k)) return toast(`Du har ikke nok ressurser til ${best.k === 'town' ? 'å oppgradere til borg' : W[best.k][3]} (${costTxt(E.COST[best.k])}).`);
+  app.build = best.k;
+  app.pending = { kind: best.k, at: best.at };
+  refresh();
 }
 
 function onPanelClick(e) {
