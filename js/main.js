@@ -948,6 +948,9 @@ function settingsDialog() {
         <h4>Tempo for datamaskinspillere</h4>
         <div class="seg">${Object.entries(SPEEDS).map(([k, v]) => `<button data-speed="${k}" class="${sp === k ? 'on primary' : ''}" ${canEdit ? '' : 'disabled'}>${v.name}</button>`).join('')}</div>
         <p class="small muted">Hvor lenge det går mellom hvert trekk AI-spillerne gjør. Etter terningkast venter spillet alltid til animasjonen er ferdig.</p>
+        <h4>Flashmeldinger</h4>
+        <div class="seg"><button data-splash="1" class="${s.opts.splash !== false ? 'on primary' : ''}" ${canEdit ? '' : 'disabled'}>På</button><button data-splash="0" class="${s.opts.splash === false ? 'on primary' : ''}" ${canEdit ? '' : 'disabled'}>Av</button></div>
+        <p class="small muted">Stor melding midt på brettet når noen spiller et kort eller slår 7. Gjelder alle spillerne.</p>
         <h4>Spillerfarger</h4>
         ${s.players.map((p, i) => `<div class="colrow"><span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}</span><div class="swatches">${PALETTE.map(([c, n]) => {
           const taken = s.players.some((o, j) => j !== i && o.color === c);
@@ -958,6 +961,8 @@ function settingsDialog() {
     m.onclick = (e) => {
       const sp = e.target.closest('[data-speed]')?.dataset.speed;
       if (sp) { hostSet((s) => { s.opts.speed = sp; }); draw(); }
+      const fl = e.target.closest('[data-splash]')?.dataset.splash;
+      if (fl) { hostSet((s) => { s.opts.splash = fl === '1'; }); draw(); }
       const col = e.target.closest('[data-col]')?.dataset.col;
       if (col) { const [i, c] = col.split(':'); hostSet((s) => { s.players[+i].color = c; }); draw(); }
       if (e.target.closest('[data-a=x]')) close();
@@ -1001,6 +1006,7 @@ function cardSplash(s, lp) {
   splash(CARD_ICON[lp.card], `${pname(pl)} spiller <b>${esc(E.CARDS[lp.card].name)}</b>!`, steal ? (lp.card === 'shield' ? `Flytter ${W.robber} og stjeler et kort` : 'Tar en ressurs fra alle de andre') : '', steal);
 }
 function splash(icon, html, sub, red) {
+  if (app.state?.opts?.splash === false) return; // slått av av verten
   document.querySelector('.splash')?.remove();
   const el = document.createElement('div');
   el.className = 'splash' + (red ? ' steal' : '');
@@ -1611,7 +1617,7 @@ function gameMenu() {
     ${app.mode === 'host' ? `<p class="small">Du er vert. Tilkoblet: ${app.conns.map((c) => `${esc(c.name)} ${c.conn ? '🟢' : '🔴'}`).join(', ') || 'ingen'}</p>` : ''}
     ${app.mode !== 'local' && app.code && app.hostKind !== 'lan' ? `<div class="roomcode"><div>Romkode</div><b>${esc(app.code)}</b></div><div class="qr">${N.qrSvg(location.origin + location.pathname + '?join=' + app.code)}</div><p class="small">Mister noen forbindelsen, kobler de til igjen automatisk. Bytter de enhet: skann koden og bruk samme navn. <button class="tiny" data-a="copyjoin">Kopier lenke</button></p>` : ''}
     ${app.mode === 'host' && app.hostKind === 'lan' ? '<button class="big" data-a="addlan">📶 Koble til spiller på nytt (QR)</button>' : ''}
-    <button class="big" data-a="settings">⚙ Innstillinger (tempo og farger)</button>
+    <button class="big" data-a="settings">⚙ Innstillinger (tempo, farger, flashmeldinger)</button>
     <button class="big" data-a="rules">📖 Regler (kostnader)</button>
     ${installButton()}
     <button class="big" data-a="checkupdate">🔄 Se etter oppdatering</button>
