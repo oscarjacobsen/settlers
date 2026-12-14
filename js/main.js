@@ -865,6 +865,10 @@ function refresh() {
       app.diceAnim = true;
       setTimeout(() => { app.diceAnim = false; }, 700);
       const sum = s.dice[0] + s.dice[1];
+      if (sum === 7) {
+        const roller = s.players[s.turn];
+        setTimeout(() => splash(s.opts.theme === 'classic' ? '🦹' : '👹', `${pname(roller)} slo <b>7</b>!`, `${W.Robber} slår til – kast halvparten hvis du har mer enn 7 kort`, true), 650);
+      }
       app.hot = { tiles: s.tiles.map((t, i) => (t.n === sum ? i : -1)).filter((i) => i >= 0), until: Date.now() + 2600 };
     }
   }
@@ -990,13 +994,17 @@ function flyResources(s) {
 
 // Mobil: gi panelet akkurat nok høyde til at alt ned til «Avslutt tur» synes; resten av skjermen går til brettet
 // Mobil: spillet spilles liggende. Installert app låses til liggende der det støttes; ellers vises et hint i stående.
+const pname = (pl) => `<b style="color:${pl.color === '#f0f0f0' ? '#fff' : pl.color}">${esc(pl.name)}</b>`;
 function cardSplash(s, lp) {
   const pl = s.players[lp.p];
   const steal = lp.card === 'shield' || lp.card === 'claim';
+  splash(CARD_ICON[lp.card], `${pname(pl)} spiller <b>${esc(E.CARDS[lp.card].name)}</b>!`, steal ? (lp.card === 'shield' ? `Flytter ${W.robber} og stjeler et kort` : 'Tar en ressurs fra alle de andre') : '', steal);
+}
+function splash(icon, html, sub, red) {
   document.querySelector('.splash')?.remove();
   const el = document.createElement('div');
-  el.className = 'splash' + (steal ? ' steal' : '');
-  el.innerHTML = `<div class="sp-ico">${CARD_ICON[lp.card]}</div><div class="sp-txt"><b style="color:${pl.color === '#f0f0f0' ? '#fff' : pl.color}">${esc(pl.name)}</b> spiller <b>${esc(E.CARDS[lp.card].name)}</b>!</div>${steal ? `<div class="sp-sub">${lp.card === 'shield' ? `Flytter ${W.robber} og stjeler et kort` : 'Tar en ressurs fra alle de andre'}</div>` : ''}`;
+  el.className = 'splash' + (red ? ' steal' : '');
+  el.innerHTML = `<div class="sp-ico">${icon}</div><div class="sp-txt">${html}</div>${sub ? `<div class="sp-sub">${sub}</div>` : ''}`;
   const r = $('.boardwrap')?.getBoundingClientRect(); // midt over brettet
   if (r) { el.style.left = `${r.left + r.width / 2}px`; el.style.top = `${r.top + r.height / 2}px`; }
   document.body.appendChild(el);
