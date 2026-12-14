@@ -1228,6 +1228,11 @@ function dialogs(s, v, act, myTurn) {
 
 // zoom og panorering (mus, hjul, fingre)
 const view = { k: 1, x: 0, y: 0 };
+// Hindre at nettleseren zoomer siden ved dobbelttrykk eller knipebevegelse (iOS ignorerer user-scalable=no)
+document.addEventListener('dblclick', (e) => { if (!e.target.closest('input,textarea')) e.preventDefault(); }, { passive: false });
+['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+// dobbelttrykk-zoom stoppes med touch-action: manipulation i CSS (andre trykk må fortsatt virke, f.eks. for å bekrefte en brikke)
+
 function setupZoom(wrap, svg) {
   const apply = () => { svg.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; };
   const zoom = (f) => { view.k = Math.min(4, Math.max(1, view.k * f)); if (view.k === 1) { view.x = 0; view.y = 0; } apply(); };

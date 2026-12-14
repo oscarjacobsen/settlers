@@ -386,3 +386,7 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
 @keyframes rot { 0%, 20% { transform: rotate(0); } 50%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 .rotate h3 { color: var(--accent); margin: .2em 0; font-size: 1.5em; }
 .rotate p { color: var(--muted); max-width: 22em; }
+
+/* ingen zoom av siden ved dobbelttrykk (brettet har egen zoom) */
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+button, .res, .card, .panel, .modal { touch-action: manipulation; }
