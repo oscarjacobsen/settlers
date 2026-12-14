@@ -212,7 +212,7 @@ function localSetup() {
     const names = [...Array(n)].map((_, i) => $(`[name=p${i}]`)?.value || (kinds[i] ? AI.AI_NAMES[i] : `Spiller ${i + 1}`));
     screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Nytt spill på denne enheten</h2>
       <label>Antall spillere: <select name="n">${[2, 3, 4, 5, 6].map((v) => `<option ${v === n ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <div class="names">${names.map((nm, i) => `<label class="pname"><span class="dot" style="background:${E.COLORS[i]}"></span><input name="p${i}" value="${esc(nm)}" maxlength="16"><select name="k${i}" class="kind">${kindOptions(kinds[i])}</select></label>`).join('')}</div>
+      <div class="names">${names.map((nm, i) => `<label class="pname"><span class="dot" style="background:${E.defaultColors(kinds.map((k) => k || null))[i]}"></span><input name="p${i}" value="${esc(nm)}" maxlength="16"><select name="k${i}" class="kind">${kindOptions(kinds[i])}</select></label>`).join('')}</div>
       ${n > 4 ? '<p class="small muted">5–6 spillere gir et større brett.</p>' : ''}
       ${optionsHtml()}
       <button class="big primary" data-a="start">Start spillet</button></div>`);
@@ -347,9 +347,10 @@ function drawLobby() {
       <p>Legg til én spiller om gangen. Begge må være på samme Wi-Fi.</p>
       <button data-a="addlan" class="primary">➕ Legg til spiller</button>`}
     <h3>Spillere (${players.length + 1 + L.ai.length}/6)</h3>
-    <ul class="plist"><li><span class="dot" style="background:${E.COLORS[0]}"></span>${esc(prevName)} (deg)</li>
-      ${players.map((c, i) => `<li><span class="dot" style="background:${E.COLORS[i + 1]}"></span>${esc(c.name)}</li>`).join('')}
-      ${L.ai.map((lv, j) => `<li><span class="dot" style="background:${E.COLORS[players.length + 1 + j]}"></span>🤖 ${AI.AI_NAMES[players.length + 1 + j]} (${AI.LEVELS[lv]}) <button class="tiny" data-rmai="${j}">Fjern</button></li>`).join('')}</ul>
+    ${(() => { L.cols = E.defaultColors([null, ...players.map(() => null), ...L.ai]); return ''; })()}
+    <ul class="plist"><li><span class="dot" style="background:${L.cols[0]}"></span>${esc(prevName)} (deg)</li>
+      ${players.map((c, i) => `<li><span class="dot" style="background:${L.cols[i + 1]}"></span>${esc(c.name)}</li>`).join('')}
+      ${L.ai.map((lv, j) => `<li><span class="dot" style="background:${L.cols[players.length + 1 + j]}"></span>🤖 ${AI.AI_NAMES[players.length + 1 + j]} (${AI.LEVELS[lv]}) <button class="tiny" data-rmai="${j}">Fjern</button></li>`).join('')}</ul>
     ${players.length + 1 + L.ai.length < 6 ? `<div class="addai">Legg til AI-spiller: ${Object.entries(AI.LEVELS).map(([k, l]) => `<button class="tiny" data-addai="${k}">🤖 ${l}</button>`).join('')}</div>` : ''}
     ${optionsHtml(prevOpts)}
     <button class="big primary" data-a="start" ${players.length + L.ai.length ? '' : 'disabled'}>Start spillet</button>

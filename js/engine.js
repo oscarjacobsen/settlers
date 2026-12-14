@@ -4,6 +4,17 @@ import { CARDS, EVENTS, W, setTheme } from './theme.js';
 export { CARDS, EVENTS };
 
 export const COLORS = ['#c0392b', '#2471a3', '#f0f0f0', '#e67e22', '#27ae60', '#8e44ad'];
+// Standardfarger: første menneske (vert) blå, neste menneske rød, første AI oransje; resten fordeles etter tur
+export function defaultColors(ai) {
+  const [red, blue, white, orange, green, purple] = COLORS;
+  const human = [blue, red, white, green, purple, orange], bot = [orange, white, green, purple, red, blue];
+  const used = new Set();
+  const take = (list) => { const c = list.find((x) => !used.has(x)); used.add(c); return c; };
+  const out = [];
+  ai.forEach((a, i) => { if (!a) out[i] = take(human); });
+  ai.forEach((a, i) => { if (a) out[i] = take(bot); });
+  return out;
+}
 export const COLOR_NAMES = ['Rød', 'Blå', 'Hvit', 'Oransje', 'Grønn', 'Lilla'];
 
 export const COST = {
@@ -36,11 +47,12 @@ export function newGame({ names, sea = false, events = false, vp, ai = [], speed
   const deck = shuffle(Object.entries(DECK).flatMap(([k, c]) => Array(c).fill(k)));
   const first = Math.floor(Math.random() * n); // tilfeldig hvem som begynner
   const order = [...Array(n).keys()].map((i) => (first + i) % n);
+  const cols = defaultColors(names.map((_, i) => ai[i] || null));
   return {
     v: 1,
     opts: { players: n, sea, events, vp: vp || (sea ? 12 : 10), speed, theme },
     players: names.map((name, i) => ({
-      name, ai: ai[i] || null, color: COLORS[i], res: emptyRes(), cards: [], fresh: [], shields: 0,
+      name, ai: ai[i] || null, color: cols[i], res: emptyRes(), cards: [], fresh: [], shields: 0,
       left: { ...PIECES },
     })),
     tiles: board.tiles, harbours: board.harbours, troll: board.troll, fogNums: board.fogNums,
