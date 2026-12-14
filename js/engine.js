@@ -437,6 +437,7 @@ function step(s, a) {
       pl.cards.splice(i, 1);
       s.played = true;
       log(s, `${pl.name} spilte «${CARDS[a.card].name}».`);
+      s.lastPlay = { p, card: a.card, id: (s.lastPlay?.id || 0) + 1 };
       if (a.card === 'shield') {
         pl.shields++;
         if (pl.shields >= 3 && pl.shields > (s.army.p >= 0 ? s.army.n : 0) && s.army.p !== p) {

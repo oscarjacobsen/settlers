@@ -834,6 +834,12 @@ function refresh() {
   if (mode === 'troll') hl.tiles = E.validSpots(s, act, 'troll');
   hl.me = app.mode === 'local' ? 0 : app.me;
   trackGains(s);
+  // «Pow»: et kort ble spilt – vises kort for alle
+  if (s.lastPlay && s.lastPlay.id !== app.lastPlayId) {
+    if (app.lastPlayId !== undefined || app.playSeen) cardSplash(s, s.lastPlay);
+    app.lastPlayId = s.lastPlay.id;
+  }
+  app.playSeen = true;
   if (s.declined && s.declined.id !== app.lastDeclId) {
     const first = app.lastDeclId === undefined && !app.declSeen;
     app.lastDeclId = s.declined.id;
@@ -984,6 +990,19 @@ function flyResources(s) {
 
 // Mobil: gi panelet akkurat nok høyde til at alt ned til «Avslutt tur» synes; resten av skjermen går til brettet
 // Mobil: spillet spilles liggende. Installert app låses til liggende der det støttes; ellers vises et hint i stående.
+function cardSplash(s, lp) {
+  const pl = s.players[lp.p];
+  const steal = lp.card === 'shield' || lp.card === 'claim';
+  document.querySelector('.splash')?.remove();
+  const el = document.createElement('div');
+  el.className = 'splash' + (steal ? ' steal' : '');
+  el.innerHTML = `<div class="sp-ico">${CARD_ICON[lp.card]}</div><div class="sp-txt"><b style="color:${pl.color === '#f0f0f0' ? '#fff' : pl.color}">${esc(pl.name)}</b> spiller <b>${esc(E.CARDS[lp.card].name)}</b>!</div>${steal ? `<div class="sp-sub">${lp.card === 'shield' ? `Flytter ${W.robber} og stjeler et kort` : 'Tar en ressurs fra alle de andre'}</div>` : ''}`;
+  const r = $('.boardwrap')?.getBoundingClientRect(); // midt over brettet
+  if (r) { el.style.left = `${r.left + r.width / 2}px`; el.style.top = `${r.top + r.height / 2}px`; }
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2300);
+}
+
 function landscapeHint() {
   try { window.screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) { /* ikke støttet */ }
   const phone = Math.min(window.screen.width, window.screen.height) < 600 && (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches);
