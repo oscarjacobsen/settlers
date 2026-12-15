@@ -784,8 +784,14 @@ function trackGains(s) {
       for (const r of RES) {
         let d = p.res[r] - (prevRes[i]?.[r] ?? p.res[r]);
         if (d > 0) { g.res[r] = { n: d, until: now + 2500 }; tot += d; }
-        g.loss ||= {};
+        g.loss ||= {}; g.publoss ||= {};
         if (d < 0 && ((stole && stole.from === i && stole.r === r) || (claim && claim.p !== i && claim.r === r))) g.loss[r] = { n: -d, until: now + 2600 };
+        // offentlig tap (kjøp, handel, bankbytte, kast, oppkjøp) vises ved navnet; et tyveri er skjult: bare «−1 kort»
+        if (d < 0) {
+          let lost = -d;
+          if (stole && stole.from === i && stole.r === r) { lost -= 1; g.hiddenLoss = { n: 1, until: now + 4000 }; }
+          if (lost > 0) g.publoss[r] = { n: lost, until: now + 4000 };
+        }
         if (stole && stole.to === i && stole.r === r && d > 0) { d -= 1; g.hidden = { n: 1, until: now + 4000 }; }
         if (d > 0) g.pub[r] = { n: d, until: now + 4000 };
       }
@@ -802,6 +808,8 @@ function pubGains(i) {
   const now = Date.now();
   const chips = RES.filter((r) => g.pub?.[r]?.until > now).map((r) => `<i class="pchip" style="animation-delay:-${4000 - (g.pub[r].until - now)}ms">${RES_ICON[r]} ${RES_NAME[r].toLowerCase()} +${g.pub[r].n}</i>`);
   if (g.hidden?.until > now) chips.push(`<i class="pchip hid" style="animation-delay:-${4000 - (g.hidden.until - now)}ms">🂠 +1 kort</i>`);
+  RES.filter((r) => g.publoss?.[r]?.until > now).forEach((r) => chips.push(`<i class="pchip neg" style="animation-delay:-${4000 - (g.publoss[r].until - now)}ms">${RES_ICON[r]} ${RES_NAME[r].toLowerCase()} −${g.publoss[r].n}</i>`));
+  if (g.hiddenLoss?.until > now) chips.push(`<i class="pchip hid neg" style="animation-delay:-${4000 - (g.hiddenLoss.until - now)}ms">🂠 −1 kort</i>`);
   if (chips.length && !refresh.pubT) refresh.pubT = setTimeout(() => { refresh.pubT = null; refresh(); }, 4100);
   return chips.join('');
 }
