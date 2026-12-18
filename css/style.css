@@ -402,3 +402,7 @@ button, .res, .card, .panel, .modal { touch-action: manipulation; }
 @media (max-height: 560px) { .splash { top: 45%; padding: .4em 1em .5em; } .sp-ico { font-size: 2.6em; } .sp-txt { font-size: 1.1em; } }
 .pchip.neg { background: #ff5a4a; color: #fff; }
 .pchip.hid.neg { background: #7a3a3a; color: #ffd6d0; }
+.wifihelp { text-align: left; }
+.wifihelp ol { padding-left: 1.3em; }
+.warn { color: #f0b429; font-weight: 600; }
+details.addr input { width: 12em; margin-right: .4em; }

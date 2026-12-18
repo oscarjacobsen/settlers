@@ -1,0 +1,9 @@
+{
+  "appId": "no.oscarjacobsen.fjordheim",
+  "appName": "Fjordheim",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#173a52",
+    "allowMixedContent": true
+  }
+}
