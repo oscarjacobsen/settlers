@@ -4,6 +4,7 @@ import * as E from './engine.js';
 import { renderBoard, S as HEX } from './render.js';
 import { geometry } from './board.js';
 import * as N from './net.js';
+import * as WF from './wifi.js';
 import * as AI from './ai.js';
 import { W, CARD_ICON, THEMES, setTheme } from './theme.js';
 const THEME = 'fjordheim-theme';
@@ -145,15 +146,16 @@ function home() {
   <div class="home">
     <div class="logo">${logoSvg()}<h1>Fjordheim</h1><p class="tag">Samle, handle og bygg ditt rike langs fjorden</p></div>
     <div class="menu">
-      ${rejoin ? `<button class="big primary" data-a="rejoin">🔄 Koble til igjen (rom ${esc(rejoin.code)})</button>` : ''}
+      ${rejoin ? `<button class="big primary" data-a="rejoin">🔄 Koble til igjen (${roomLabel(rejoin.code)})</button>` : ''}
       ${rejoin || hosted ? '<button class="tiny" data-a="forget">Glem nettspillet</button>' : ''}
-      ${hosted ? `<button class="big primary" data-a="rehost">🔄 Fortsett som vert (${hosted.kind === 'online' ? 'rom ' + esc(hosted.code) : 'lokalt nett'})</button>` : ''}
+      ${hosted ? `<button class="big primary" data-a="rehost">🔄 Fortsett som vert (${hosted.kind === 'online' ? 'rom ' + esc(hosted.code) : hosted.kind === 'wifi' ? 'wifisone' : 'lokalt nett'})</button>` : ''}
       ${saved ? '<button class="big primary" data-a="resume">▶ Fortsett spillet på denne enheten</button>' : ''}
       ${installButton('big install')}
       <button class="big ${saved ? '' : 'primary'}" data-a="local">👥 Spill på denne enheten</button>
       <button class="big" data-a="host">🌐 Start nettspill</button>
       <button class="big" data-a="join">🔗 Bli med i nettspill</button>
-      <button class="big" data-a="lan">📶 Lokalt nett uten internett</button>
+      <button class="big" data-a="wifi">✈️ Spill uten nett (fly, hytte)</button>
+      <button class="big" data-a="lan">📶 Lokalt nett med QR-koder</button>
       <div class="boardpick"><span>Brett:</span>${Object.entries(THEMES).map(([k, t]) => `<button class="${homeTheme() === k ? 'on' : ''}" data-theme="${k}" title="${t.desc}">${themeThumb(k)}<b>${t.label}</b><small>${t.desc}</small></button>`).join('')}</div>
       <button data-a="rules">📖 Regler</button>
       <button data-a="checkupdate">🔄 Se etter oppdatering</button>
@@ -171,6 +173,7 @@ function home() {
     if (a === 'local') localSetup();
     if (a === 'host') hostLobby('online');
     if (a === 'lan') lanChoice();
+    if (a === 'wifi') wifiChoice();
     if (a === 'join') joinScreen();
     if (a === 'rules') rules();
     if (a === 'install') installApp();
@@ -272,7 +275,7 @@ function rules() {
   <h3>Utmerkelser</h3><ul><li><b>${W.longest}</b> (2 poeng): minst 5 sammenhengende ${W.path[2]}/skip.</li><li><b>${W.army}</b> (2 poeng): minst 3 spilte ${W.shieldsL}.</li></ul>
   <h3>Utvidelse: Havferd</h3><p>Hjemøya er omgitt av hav og tåke. Bygg skip langs kysten for å nå ukjent farvann. Når en sti eller et skip berører et ukjent felt, snus det. Oppdager du land, får du én ressurs derfra. Skip kobles til skip, ${W.path[2]} til ${W.path[2]}, og overgangen krever ${W.farm[3]}.</p>
   <h3>Utvidelse: Varsler</h3><p>Hver gang terningene kastes trekkes et varselkort:</p><ul>${Object.values(E.EVENTS).map((v) => `<li><b>${v.name}</b>: ${v.text}</li>`).join('')}</ul>
-  <h3>Flerspiller</h3><ul><li><b>Samme enhet:</b> send enheten rundt.</li><li><b>Nettspill:</b> én starter spillet og deler romkoden eller QR-koden. Virker over internett og på samme Wi-Fi.</li><li><b>Lokalt nett uten internett:</b> verten viser en invitasjonskode (QR), gjesten skanner den og viser en svarkode tilbake. Krever samme Wi-Fi/nettverk.</li></ul>
+  <h3>Flerspiller</h3><ul><li><b>Samme enhet:</b> send enheten rundt.</li><li><b>Nettspill:</b> én starter spillet og deler romkoden eller QR-koden. Virker over internett og på samme Wi-Fi.</li><li><b>Spill uten nett (fly):</b> verten bruker Fjordheim-appen for Android og slår på wifisone. Gjestene kobler seg på wifisonen og trykker «Søk etter lokale spill» (eller skanner QR-koden hos verten). Virker for iPhone og Android sammen.</li><li><b>Lokalt nett med QR-koder:</b> verten viser en invitasjonskode (QR), gjesten skanner den og viser en svarkode tilbake. Krever samme Wi-Fi/nettverk.</li></ul>
   </div>`);
   $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) home(); };
 }
@@ -292,9 +295,17 @@ function leaveNet() {
   app.peer = null;
   if (app.lobby?.pending) app.lobby.pending.cancel();
   app.lobby = null;
+  WF.stopHost();
+  clearInterval(app.wifiT);
+  app.stopSearch?.(); app.stopSearch = null;
+  keepAwake(false);
 }
 
 function myName() { return localStorage.getItem(NAME) || ''; }
+// Klienten husker enten en romkode (nettspill) eller adressen til vertens spilltjener (wifisone)
+const isWsCode = (c) => /^wss?:/.test(c || '');
+const roomLabel = (c) => (isWsCode(c) ? 'vertens spill (wifisone)' : 'rom ' + esc(c));
+const joinByCode = (c) => (isWsCode(c) ? WF.joinWs(c) : N.joinOnline(c));
 
 function hostLobby(kind) {
   leaveNet();
@@ -303,6 +314,7 @@ function hostLobby(kind) {
   app.lobby = { kind, code: N.randomCode(), opts: {}, ai: [], status: kind === 'online' ? 'Kobler til…' : '' };
   startPing(); // hold forbindelsen til gjestene i live også i venterommet
   drawLobby();
+  if (kind === 'wifi') startWifiServer();
   if (kind === 'online') {
     const open = () => { app.peer = N.openRoom(app.lobby.code, onGuest, onRoomState); };
     let ready = false;
@@ -337,14 +349,14 @@ function drawLobby() {
   const url = location.origin + location.pathname + '?join=' + L.code;
   const players = app.conns;
   screen(`<div class="page"><button class="back" data-a="back">← Avbryt</button>
-    <h2>${L.kind === 'online' ? 'Nettspill' : 'Lokalt nett'} – venterom</h2>
+    <h2>${L.kind === 'online' ? 'Nettspill' : L.kind === 'wifi' ? 'Spill uten nett' : 'Lokalt nett'} – venterom</h2>
     <label>Ditt navn: <input name="myname" value="${esc(prevName)}" maxlength="16"></label>
     ${L.kind === 'online' ? `
       <div class="roomcode"><div>Romkode</div><b>${L.code}</b></div>
       <div class="qr">${window.qrcode ? N.qrSvg(url) : ''}</div>
       <p class="small">Andre åpner spillet og trykker «Bli med i nettspill», eller skanner QR-koden. <button data-a="copy">Kopier lenke</button></p>
-      <p class="small muted">${esc(L.status)}</p>` : `
-      <p>Legg til én spiller om gangen. Begge må være på samme Wi-Fi.</p>
+      <p class="small muted">${esc(L.status)}</p>` : L.kind === 'wifi' ? wifiHostHelp() : `
+      <p>Alle må være på samme wifi eller wifisone. Legg til én spiller om gangen; neste invitasjon kommer av seg selv.</p>
       <button data-a="addlan" class="primary">➕ Legg til spiller</button>`}
     <h3>Spillere (${players.length + 1 + L.ai.length}/6)</h3>
     ${(() => { L.cols = E.defaultColors([null, ...players.map(() => null), ...L.ai]); return ''; })()}
@@ -360,13 +372,14 @@ function drawLobby() {
     if (a === 'back') home();
     if (a === 'copy') navigator.clipboard?.writeText(url).then(() => toast('Lenken er kopiert.'));
     if (a === 'addlan') lanHostAdd();
+    if (a === 'wifirefresh') refreshWifiAddr(true);
     if (a === 'start') hostStart();
     const add = e.target.closest('[data-addai]')?.dataset.addai;
     if (add && app.conns.length + 1 + L.ai.length < 6) { L.ai.push(add); drawLobby(); }
     const rm = e.target.closest('[data-rmai]')?.dataset.rmai;
     if (rm !== undefined) { L.ai.splice(+rm, 1); drawLobby(); }
   };
-  $('[name=myname]').onchange = (e) => localStorage.setItem(NAME, e.target.value);
+  $('[name=myname]').onchange = (e) => { localStorage.setItem(NAME, e.target.value); WF.setHostName(e.target.value); };
 }
 
 function onGuest(conn) {
@@ -452,7 +465,16 @@ function saveHost() {
   localStorage.setItem(HOSTED, JSON.stringify({ code: app.code, kind: app.hostKind, state: app.state, at: Date.now(),
     seats: app.conns.map((c) => ({ cid: c.cid, name: c.name, pid: c.pid })) }));
 }
+// Hold skjermen våken i flerspill: en mobil som sovner, mister forbindelsen (særlig uten internett, der det må nye QR-koder til)
+async function keepAwake(on) {
+  try {
+    if (!on) { app.wakeLock?.release(); app.wakeLock = null; return; }
+    if (app.wakeLock && !app.wakeLock.released) return;
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') app.wakeLock = await navigator.wakeLock.request('screen');
+  } catch (e) { /* ikke støttet eller nektet */ }
+}
 function startPing() {
+  keepAwake(true);
   clearInterval(app.pingT);
   app.pingT = setInterval(() => {
     if (app.mode === 'host') app.conns.forEach((c) => c.conn?.send({ t: 'ping' }));
@@ -472,6 +494,7 @@ async function rehost(h) {
   app.conns = h.seats.map((x) => ({ conn: null, pid: x.pid, cid: x.cid, name: x.name }));
   gameScreen();
   startPing();
+  if (h.kind === 'wifi') { startWifiServer(); toast('Spillet er gjenopprettet. Gjestene kobler til igjen automatisk når de er på wifisonen din.', 6000); return; }
   if (h.kind !== 'online') { toast('Spillet er gjenopprettet. Koble til spillerne på nytt via menyen (☰).', 6000); return; }
   toast('Åpner rommet igjen…', 3000);
   let announced = false;
@@ -485,10 +508,131 @@ function broadcast() {
   for (const c of app.conns) if (c.conn) c.conn.send({ t: 'state', s: app.state });
 }
 
+// ================= Spill uten nett: vertens wifisone =================
+// Verten (Android-appen) er spilltjener på sin egen wifisone. Gjester åpner spillet fra verten.
+function wifiChoice() {
+  const inApp = WF.inApp();
+  screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Spill uten nett</h2>
+    <p>For fly, hytte og andre steder uten internett. Én spiller med Android-mobil er vert og deler wifisone. iPhone og Android kan spille sammen.</p>
+    <button class="big primary" data-a="search">🔍 Søk etter lokale spill</button>
+    ${inApp ? '<button class="big" data-a="host">📡 Start spill (jeg er vert)</button>'
+    : `<p class="small">Verten trenger Fjordheim-appen for Android (gratis): <a href="${WF.APK_URL}">Last ned appen</a>. Last den ned før dere reiser.</p>`}
+    ${inApp ? '' : `<details class="addr"><summary>Fant ikke spillet? Skriv inn adressen fra vertens skjerm</summary>
+      <input name="addr" placeholder="192.168.43.1" inputmode="url" autocomplete="off"><button data-a="go">Åpne</button></details>`}
+    <button class="big" data-a="lan">📶 Bare nettleser: koble til med QR-koder</button>
+    <details><summary>Slik gjør dere</summary><ol>
+      <li>Verten åpner Fjordheim-appen, trykker «Spill uten nett» → «Start spill» og slår på wifisone i innstillingene (mobildata trengs ikke).</li>
+      <li>Gjestene slår på wifi (det er lov i flymodus) og kobler seg på vertens wifisone.</li>
+      <li>Gjestene åpner Fjordheim og trykker «Søk etter lokale spill». Finnes ikke spillet, skann QR-koden på vertens skjerm med kameraet.</li></ol>
+      <p>Tips: Koble dere til wifisonen én gang før reisen, så husker mobilene den. På Android virker søket best i appen.</p></details>
+  </div>`);
+  $('#app').onclick = (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'back') home();
+    if (a === 'host') hostLobby('wifi');
+    if (a === 'search') wifiSearch();
+    if (a === 'lan') lanChoice();
+    if (a === 'go') { const h = hostAddr($('[name=addr]').value); if (h) location.href = `http://${h}/`; else toast('Skriv inn adressen, f.eks. 192.168.43.1'); }
+  };
+}
+
+// «192.168.43.1», «http://192.168.43.1:8737/» → «192.168.43.1:8737»
+function hostAddr(txt) {
+  const t = String(txt || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
+  if (!t) return null;
+  return /:\d+$/.test(t) ? t : `${t}:${WF.PORT}`;
+}
+
+async function wifiSearch() {
+  if (!WF.inApp()) { location.href = WF.LOCAL_URL; return; } // nettleser: iPhone finner «fjordheim.local» på wifisonen
+  leaveNet();
+  const found = new Map();
+  screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Søk etter lokale spill</h2>
+    <p class="muted" id="st">Søker… Sjekk at wifi er på og at du er koblet til vertens wifisone.</p>
+    <div id="found"></div>
+    <details class="addr"><summary>Skriv inn adressen fra vertens skjerm</summary>
+      <input name="addr" placeholder="192.168.43.1" inputmode="url" autocomplete="off"><button data-a="go">Koble til</button></details></div>`);
+  const draw = () => {
+    if (!$('#found')) return;
+    $('#found').innerHTML = [...found.values()].map((h) => `<button class="big primary" data-host="${esc(h.ip)}:${h.port}">🎲 Bli med i ${esc(h.name)} sitt spill</button>`).join('');
+    $('#st').textContent = found.size ? 'Fant spill:' : $('#st').textContent;
+  };
+  const gen = app.netGen;
+  const stop = await WF.search((h) => { if (gen === app.netGen) { found.set(h.ip, h); draw(); } });
+  if (gen !== app.netGen) return stop();
+  app.stopSearch = stop;
+  setTimeout(() => { if (gen === app.netGen && !found.size && $('#st')) $('#st').textContent = 'Fant ingen spill ennå. Er du koblet til vertens wifisone, og har verten trykket «Start spill»? Søket fortsetter…'; }, 8000);
+  $('#app').onclick = (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    const h = e.target.closest('[data-host]')?.dataset.host;
+    if (a === 'back') { leaveNet(); wifiChoice(); }
+    if (h) wifiJoin(WF.wsUrl(h));
+    if (a === 'go') { const x = hostAddr($('[name=addr]').value); if (x) wifiJoin(WF.wsUrl(x)); }
+  };
+}
+
+async function wifiJoin(url) {
+  leaveNet();
+  screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2 id="ttl">Bli med i spillet</h2>
+    <label>Ditt navn: <input name="myname" value="${esc(myName())}" maxlength="16"></label>
+    <button class="big primary" data-a="go">Bli med</button><p class="muted" id="st"></p></div>`);
+  const base = url.replace(/^ws/, 'http').replace(/\/ws$/, '');
+  WF.hostMeta(WF.servedByHost() ? '' : base).then((m) => { if (m?.name && $('#ttl')) $('#ttl').textContent = `Bli med i ${m.name} sitt spill`; });
+  let busy = false;
+  $('#app').onclick = async (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'back') home();
+    if (a === 'go' && !busy) {
+      busy = true;
+      $('#st').textContent = 'Kobler til…';
+      try { const conn = await WF.joinWs(url); app.code = url; connectedToHost(conn); }
+      catch (err) { $('#st').textContent = err.message || String(err); }
+      busy = false;
+    }
+  };
+}
+
+async function startWifiServer() {
+  const gen = app.netGen;
+  try {
+    const info = await WF.startHost($('[name=myname]')?.value || myName() || 'Vert', onGuest);
+    if (gen !== app.netGen) return;
+    app.wifiAddr = WF.bestAddress(info.addresses);
+  } catch (e) { toast(e.message || String(e), 6000); }
+  if (app.lobby) drawLobby();
+  clearInterval(app.wifiT);
+  app.wifiT = setInterval(() => refreshWifiAddr(false), 5000); // wifisonen slås ofte på etterpå
+}
+
+async function refreshWifiAddr(manual) {
+  if (!WF.hostRunning()) { clearInterval(app.wifiT); return; }
+  const ip = WF.bestAddress((await WF.hostInfo()).addresses);
+  if (ip !== app.wifiAddr) {
+    app.wifiAddr = ip;
+    if (app.lobby && !document.activeElement?.matches('input,select')) drawLobby();
+  } else if (manual) toast(ip ? `Adressen er ${ip}` : 'Fant ingen wifisone ennå.');
+}
+
+function wifiHostHelp(inMenu) {
+  const ip = app.wifiAddr;
+  return `<div class="wifihelp">${inMenu ? '<h3>Gjester uten nett</h3>' : ''}
+    <ol><li>Slå på <b>wifisone</b> på denne mobilen (Innstillinger → Wifisone). Mobildata trengs ikke.</li>
+    <li>De andre kobler seg på wifisonen, åpner Fjordheim og trykker <b>«Søk etter lokale spill»</b>.</li></ol>
+    ${ip ? `<p class="small">Eller skann med kameraet, eller skriv inn adressen:</p><div class="qr">${N.qrSvg(WF.pageUrl(ip))}</div><p class="roomcode"><b>${esc(ip)}</b></p>`
+    : '<p class="warn">Fant ingen wifisone ennå. Slå den på, så dukker adressen opp her.</p>'}
+    ${inMenu ? '' : '<button class="tiny" data-a="wifirefresh">Oppdater adressen</button>'}
+    <p class="small muted">Hold appen åpen med skjermen på mens dere spiller. Spillet går gjennom denne mobilen.</p></div>`;
+}
+
 // ================= Lokalt nett (manuell) =================
 function lanChoice() {
   screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Lokalt nett uten internett</h2>
-    <p>Koble enheter direkte på samme Wi-Fi eller nettverk, uten server. Én enhet er vert.</p>
+    <p>Koble enheter direkte på samme wifi, uten server og uten internett. Én enhet er vert. Bare nettleser, ingen app.</p>
+    <details open><summary>✈️ På fly eller uten wifi</summary><ol>
+      <li>Én med <b>Android</b> slår på <b>wifisone</b> (Innstillinger → Wifisone). Det virker i flymodus og uten mobildata. En iPhone kan ikke dele wifisone uten mobildekning.</li>
+      <li>Alle andre slår på wifi (lov i flymodus) og kobler seg på wifisonen. Tips: gjør det én gang før reisen, så huskes den.</li>
+      <li>Hvem som helst kan være vert i spillet. Verten viser en QR-kode, gjesten skanner den og viser sin kode tilbake. Send mobilene bortover raden hvis dere sitter spredt.</li></ol>
+      <p class="small muted">Vil dere slippe QR-kodene? Med Fjordheim-appen for Android kan verten bruke «Spill uten nett», der gjestene bare trykker «Søk etter lokale spill».</p></details>
     <button class="big primary" data-a="host">Jeg er vert</button>
     <button class="big" data-a="guest">Jeg vil bli med</button>
     <p class="small muted">Har dere internett, er «Nettspill» enklere og virker også på samme Wi-Fi.</p></div>`);
@@ -528,11 +672,11 @@ function wireReader(root, onCode) {
   return () => stop && stop();
 }
 
-async function lanHostAdd() {
+async function lanHostAdd(added = 0) {
   const pending = await N.manualHostOffer();
   if (app.lobby) app.lobby.pending = pending;
-  modal(`<h3>Legg til spiller</h3><p>1. La gjesten skanne denne invitasjonen:</p>${codeBox(pending.code)}
-    <p>2. Skann eller lim inn svarkoden fra gjesten:</p>${readerBox()}<button data-a="close">Avbryt</button>`, (m, close) => {
+  modal(`<h3>${added ? `✅ ${added} spiller${added > 1 ? 'e' : ''} koblet til. Neste spiller:` : 'Legg til spiller'}</h3><p>1. La gjesten skanne denne invitasjonen:</p>${codeBox(pending.code)}
+    <p>2. Skann eller lim inn svarkoden fra gjesten:</p>${readerBox()}<button data-a="close">${added ? 'Ferdig, ingen flere' : 'Avbryt'}</button>`, (m, close) => {
     let busy = false, usedCode = null;
     const stopCam = wireReader(m, async (code) => {
       code = (code || '').trim();
@@ -542,12 +686,14 @@ async function lanHostAdd() {
       const st = $('.lanstatus', m) || m.appendChild(Object.assign(document.createElement('p'), { className: 'lanstatus muted' }));
       st.textContent = 'Kobler til…';
       try {
-        const conn = await withTimeout(pending.complete(code), 25000, 'Fikk ikke kontakt. Sjekk at begge er på samme Wi-Fi (gjestenett eller «AP-isolasjon» kan blokkere). Har dere internett, bruk «Nettspill» i stedet.');
+        const conn = await withTimeout(pending.complete(code), 25000, 'Fikk ikke kontakt. Sjekk at begge er på samme wifi eller wifisone (gjestenett eller «AP-isolasjon» kan blokkere). Har dere internett, bruk «Nettspill» i stedet.');
         usedCode = code;
         if (app.lobby) app.lobby.pending = null;
         stopCam(); close();
         onGuest(conn);
         toast('Spiller koblet til!');
+        // i venterommet: lag neste invitasjon med en gang, så verten slipper å trykke for hver gjest
+        if (app.lobby && app.conns.length + 1 + app.lobby.ai.length < 6) lanHostAdd(added + 1);
       } catch (err) { st.textContent = err.message || String(err); toast(err.message || String(err), 6000); }
       busy = false;
     });
@@ -651,12 +797,12 @@ function lostHost() {
   const old = app.host;
   app.host = null;
   try { old?.close(); } catch (e) { /* */ }
-  if (!app.code) { // lokalt nett: må skanne ny kode
+  if (!app.code) { // lokalt nett med QR: må skanne ny kode
     banner('Mistet forbindelsen til verten. Be verten trykke ☰ → «Koble til spiller», og skann koden på nytt.', [['lan', 'Skann ny kode'], ['home', 'Til hovedmenyen']]);
     return;
   }
-  reconnectLoop((tries, msg) => banner(`Mistet forbindelsen. Kobler til rom ${esc(app.code)} igjen… ${msg ? `<small>${esc(msg)}</small>` : ''} (forsøk ${tries}/${MAX_TRIES})`, [['retry', 'Prøv nå'], ['home', 'Til hovedmenyen']]),
-    () => banner(`Får ikke kontakt med verten i rom ${esc(app.code)}. Sjekk at verten har spillet åpent og er på nett.`, [['retry', 'Prøv igjen'], ['home', 'Til hovedmenyen']]),
+  reconnectLoop((tries, msg) => banner(`Mistet forbindelsen. Kobler til ${roomLabel(app.code)} igjen… ${msg ? `<small>${esc(msg)}</small>` : ''} (forsøk ${tries}/${MAX_TRIES})`, [['retry', 'Prøv nå'], ['home', 'Til hovedmenyen']]),
+    () => banner(`Får ikke kontakt med verten (${roomLabel(app.code)}). ${isWsCode(app.code) ? 'Sjekk at du er på vertens wifisone, og at verten har spillet åpent.' : 'Sjekk at verten har spillet åpent og er på nett.'}`, [['retry', 'Prøv igjen'], ['home', 'Til hovedmenyen']]),
     () => toast('Tilkoblet igjen!'));
 }
 
@@ -672,7 +818,7 @@ function reconnectLoop(onTry, onGiveUp, onOk) {
     tries++;
     onTry(tries, app.lastErr);
     try {
-      const conn = await N.joinOnline(app.code);
+      const conn = await joinByCode(app.code);
       if (gen !== app.netGen) { try { conn.close(); } catch (e) { /* */ } return; } // brukeren har gått videre
       app.lastErr = '';
       connectedToHost(conn);
@@ -707,7 +853,7 @@ function rejoinGame(code) {
   leaveNet();
   app.code = code;
   app.mode = 'client';
-  screen(`<div class="page"><h2>Kobler til rom ${esc(code)} igjen…</h2><p class="muted" id="st">Venter på verten.</p>
+  screen(`<div class="page"><h2>Kobler til ${roomLabel(code)} igjen…</h2><p class="muted" id="st">Venter på verten.</p>
     <button class="big primary" data-a="retry">🔄 Prøv nå</button><button class="big" data-a="back">🏠 Til hovedmenyen</button></div>`);
   $('#app').onclick = (e) => {
     if (e.target.closest('[data-a=back]')) { localStorage.removeItem(JOINED); home(); }
@@ -1151,7 +1297,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   const showHand = !(app.mode === 'local' && app.hideHand);
   return `
     <div class="players">${players}</div>
-    ${app.mode === 'host' && app.conns.some((c) => !c.conn) ? `<div class="offline">🔴 Frakoblet: ${app.conns.filter((c) => !c.conn).map((c) => esc(c.name)).join(', ')}${app.hostKind === 'lan' ? ' <button class="tiny" data-a="addlan">Koble til (QR)</button>' : ' – kobler til igjen automatisk når de åpner spillet'}</div>` : ''}
+    ${app.mode === 'host' && app.conns.some((c) => !c.conn) ? `<div class="offline">🔴 Frakoblet: ${app.conns.filter((c) => !c.conn).map((c) => esc(c.name)).join(', ')}${app.hostKind === 'lan' ? ' <button class="tiny" data-a="addlan">Koble til (QR)</button>' : app.hostKind === 'wifi' ? ' – kobler til igjen automatisk når de er på wifisonen din' : ' – kobler til igjen automatisk når de åpner spillet'}</div>` : ''}
     <div class="status">${statusText(s, v, act, myTurn)}</div>
     ${s.undo && mine(s.undo.p) && viewer() === s.undo.p ? `<button class="undobtn" data-a="undo">↶ Angre plasseringen av ${esc(s.undo.what)}</button>` : ''}
     <div class="dicebar">
@@ -1624,7 +1770,8 @@ function gameMenu() {
   const s = app.state;
   modal(`<h3>Meny</h3>
     ${app.mode === 'host' ? `<p class="small">Du er vert. Tilkoblet: ${app.conns.map((c) => `${esc(c.name)} ${c.conn ? '🟢' : '🔴'}`).join(', ') || 'ingen'}</p>` : ''}
-    ${app.mode !== 'local' && app.code && app.hostKind !== 'lan' ? `<div class="roomcode"><div>Romkode</div><b>${esc(app.code)}</b></div><div class="qr">${N.qrSvg(location.origin + location.pathname + '?join=' + app.code)}</div><p class="small">Mister noen forbindelsen, kobler de til igjen automatisk. Bytter de enhet: skann koden og bruk samme navn. <button class="tiny" data-a="copyjoin">Kopier lenke</button></p>` : ''}
+    ${app.mode === 'host' && app.hostKind === 'wifi' ? wifiHostHelp(true) : ''}
+    ${app.mode !== 'local' && app.code && app.hostKind !== 'lan' && app.hostKind !== 'wifi' && !isWsCode(app.code) ? `<div class="roomcode"><div>Romkode</div><b>${esc(app.code)}</b></div><div class="qr">${N.qrSvg(location.origin + location.pathname + '?join=' + app.code)}</div><p class="small">Mister noen forbindelsen, kobler de til igjen automatisk. Bytter de enhet: skann koden og bruk samme navn. <button class="tiny" data-a="copyjoin">Kopier lenke</button></p>` : ''}
     ${app.mode === 'host' && app.hostKind === 'lan' ? '<button class="big" data-a="addlan">📶 Koble til spiller på nytt (QR)</button>' : ''}
     <button class="big" data-a="settings">⚙ Innstillinger (tempo, farger, flashmeldinger)</button>
     <button class="big" data-a="rules">📖 Regler (kostnader)</button>
@@ -1659,6 +1806,7 @@ function rulesShort() {
 // Når appen hentes frem igjen (mobilen kan ha stengt forbindelsene i bakgrunnen)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  if (app.mode === 'host' || app.mode === 'client') keepAwake(true); // låsen slippes når appen legges bort
   if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
   if (app.mode === 'client' && app.code && !app.replaced) {
     if (app.reconnecting || !app.host) app.kick?.();
@@ -1710,7 +1858,7 @@ async function checkForUpdate(manual) {
   try { await swReg.update(); } catch (e) { if (manual) toast('Fikk ikke kontakt med serveren.'); return; }
   if (manual) setTimeout(() => { if (!waitingWorker && !swReg.installing) toast(`Du har nyeste versjon (${APP_VERSION}).`); }, 2500);
 }
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !WF.servedByHost() && !window.Capacitor?.isNativePlatform?.()) {
   let reloading = false;
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -1729,7 +1877,11 @@ if ('serviceWorker' in navigator) {
   });
 }
 const params = new URLSearchParams(location.search);
-if (params.get('join')) {
+if (WF.servedByHost()) {
+  // åpnet fra vertens spilltjener (wifisone): bli med direkte
+  const url = WF.wsUrl(location.host), prev = readJson(JOINED);
+  if (prev && prev.code === url) rejoinGame(url); else wifiJoin(url);
+} else if (params.get('join')) {
   history.replaceState(null, '', location.pathname);
   const c = params.get('join').toUpperCase();
   const prev = readJson(JOINED);

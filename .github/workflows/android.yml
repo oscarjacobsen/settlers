@@ -1,0 +1,55 @@
+name: Android-app (APK)
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['android/**', 'js/**', 'css/**', 'index.html', 'vendor/**', 'icons/**', 'package*.json', 'capacitor.config.json', 'scripts/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Test spillmotoren
+        run: node tests/sim.mjs && node tests/ai.mjs
+      - name: Bygg nettfilene og kopier dem inn i appen
+        run: |
+          npm ci
+          export APP_VERSION="$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}"
+          npm run www
+          npx cap sync android
+      - name: Bygg APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          export VERSION_NAME="$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../fjordheim.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fjordheim-apk
+          path: fjordheim.apk
+      - name: Publiser som nedlasting (bare fra main)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Fjordheim for Android (${{ github.run_number }})
+          make_latest: true
+          files: fjordheim.apk
+          body: |
+            Last ned **fjordheim.apk** på Android-mobilen og åpne filen for å installere (tillat installasjon fra nettleseren hvis mobilen spør).
+            Appen trengs for å være vert i «Spill uten nett» (fly, hytte). Gjester kan bruke appen eller nettleseren.
