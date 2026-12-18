@@ -298,6 +298,7 @@ function leaveNet() {
   WF.stopHost();
   clearInterval(app.wifiT);
   app.stopSearch?.(); app.stopSearch = null;
+  keepAwake(false);
 }
 
 function myName() { return localStorage.getItem(NAME) || ''; }
@@ -355,7 +356,7 @@ function drawLobby() {
       <div class="qr">${window.qrcode ? N.qrSvg(url) : ''}</div>
       <p class="small">Andre åpner spillet og trykker «Bli med i nettspill», eller skanner QR-koden. <button data-a="copy">Kopier lenke</button></p>
       <p class="small muted">${esc(L.status)}</p>` : L.kind === 'wifi' ? wifiHostHelp() : `
-      <p>Legg til én spiller om gangen. Begge må være på samme Wi-Fi.</p>
+      <p>Alle må være på samme wifi eller wifisone. Legg til én spiller om gangen; neste invitasjon kommer av seg selv.</p>
       <button data-a="addlan" class="primary">➕ Legg til spiller</button>`}
     <h3>Spillere (${players.length + 1 + L.ai.length}/6)</h3>
     ${(() => { L.cols = E.defaultColors([null, ...players.map(() => null), ...L.ai]); return ''; })()}
@@ -464,7 +465,16 @@ function saveHost() {
   localStorage.setItem(HOSTED, JSON.stringify({ code: app.code, kind: app.hostKind, state: app.state, at: Date.now(),
     seats: app.conns.map((c) => ({ cid: c.cid, name: c.name, pid: c.pid })) }));
 }
+// Hold skjermen våken i flerspill: en mobil som sovner, mister forbindelsen (særlig uten internett, der det må nye QR-koder til)
+async function keepAwake(on) {
+  try {
+    if (!on) { app.wakeLock?.release(); app.wakeLock = null; return; }
+    if (app.wakeLock && !app.wakeLock.released) return;
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') app.wakeLock = await navigator.wakeLock.request('screen');
+  } catch (e) { /* ikke støttet eller nektet */ }
+}
 function startPing() {
+  keepAwake(true);
   clearInterval(app.pingT);
   app.pingT = setInterval(() => {
     if (app.mode === 'host') app.conns.forEach((c) => c.conn?.send({ t: 'ping' }));
@@ -509,6 +519,7 @@ function wifiChoice() {
     : `<p class="small">Verten trenger Fjordheim-appen for Android (gratis): <a href="${WF.APK_URL}">Last ned appen</a>. Last den ned før dere reiser.</p>`}
     ${inApp ? '' : `<details class="addr"><summary>Fant ikke spillet? Skriv inn adressen fra vertens skjerm</summary>
       <input name="addr" placeholder="192.168.43.1" inputmode="url" autocomplete="off"><button data-a="go">Åpne</button></details>`}
+    <button class="big" data-a="lan">📶 Bare nettleser: koble til med QR-koder</button>
     <details><summary>Slik gjør dere</summary><ol>
       <li>Verten åpner Fjordheim-appen, trykker «Spill uten nett» → «Start spill» og slår på wifisone i innstillingene (mobildata trengs ikke).</li>
       <li>Gjestene slår på wifi (det er lov i flymodus) og kobler seg på vertens wifisone.</li>
@@ -520,6 +531,7 @@ function wifiChoice() {
     if (a === 'back') home();
     if (a === 'host') hostLobby('wifi');
     if (a === 'search') wifiSearch();
+    if (a === 'lan') lanChoice();
     if (a === 'go') { const h = hostAddr($('[name=addr]').value); if (h) location.href = `http://${h}/`; else toast('Skriv inn adressen, f.eks. 192.168.43.1'); }
   };
 }
@@ -615,7 +627,12 @@ function wifiHostHelp(inMenu) {
 // ================= Lokalt nett (manuell) =================
 function lanChoice() {
   screen(`<div class="page"><button class="back" data-a="back">← Tilbake</button><h2>Lokalt nett uten internett</h2>
-    <p>Koble enheter direkte på samme Wi-Fi eller nettverk, uten server. Én enhet er vert.</p>
+    <p>Koble enheter direkte på samme wifi, uten server og uten internett. Én enhet er vert. Bare nettleser, ingen app.</p>
+    <details open><summary>✈️ På fly eller uten wifi</summary><ol>
+      <li>Én med <b>Android</b> slår på <b>wifisone</b> (Innstillinger → Wifisone). Det virker i flymodus og uten mobildata. En iPhone kan ikke dele wifisone uten mobildekning.</li>
+      <li>Alle andre slår på wifi (lov i flymodus) og kobler seg på wifisonen. Tips: gjør det én gang før reisen, så huskes den.</li>
+      <li>Hvem som helst kan være vert i spillet. Verten viser en QR-kode, gjesten skanner den og viser sin kode tilbake. Send mobilene bortover raden hvis dere sitter spredt.</li></ol>
+      <p class="small muted">Vil dere slippe QR-kodene? Med Fjordheim-appen for Android kan verten bruke «Spill uten nett», der gjestene bare trykker «Søk etter lokale spill».</p></details>
     <button class="big primary" data-a="host">Jeg er vert</button>
     <button class="big" data-a="guest">Jeg vil bli med</button>
     <p class="small muted">Har dere internett, er «Nettspill» enklere og virker også på samme Wi-Fi.</p></div>`);
@@ -655,11 +672,11 @@ function wireReader(root, onCode) {
   return () => stop && stop();
 }
 
-async function lanHostAdd() {
+async function lanHostAdd(added = 0) {
   const pending = await N.manualHostOffer();
   if (app.lobby) app.lobby.pending = pending;
-  modal(`<h3>Legg til spiller</h3><p>1. La gjesten skanne denne invitasjonen:</p>${codeBox(pending.code)}
-    <p>2. Skann eller lim inn svarkoden fra gjesten:</p>${readerBox()}<button data-a="close">Avbryt</button>`, (m, close) => {
+  modal(`<h3>${added ? `✅ ${added} spiller${added > 1 ? 'e' : ''} koblet til. Neste spiller:` : 'Legg til spiller'}</h3><p>1. La gjesten skanne denne invitasjonen:</p>${codeBox(pending.code)}
+    <p>2. Skann eller lim inn svarkoden fra gjesten:</p>${readerBox()}<button data-a="close">${added ? 'Ferdig, ingen flere' : 'Avbryt'}</button>`, (m, close) => {
     let busy = false, usedCode = null;
     const stopCam = wireReader(m, async (code) => {
       code = (code || '').trim();
@@ -669,12 +686,14 @@ async function lanHostAdd() {
       const st = $('.lanstatus', m) || m.appendChild(Object.assign(document.createElement('p'), { className: 'lanstatus muted' }));
       st.textContent = 'Kobler til…';
       try {
-        const conn = await withTimeout(pending.complete(code), 25000, 'Fikk ikke kontakt. Sjekk at begge er på samme Wi-Fi (gjestenett eller «AP-isolasjon» kan blokkere). Har dere internett, bruk «Nettspill» i stedet.');
+        const conn = await withTimeout(pending.complete(code), 25000, 'Fikk ikke kontakt. Sjekk at begge er på samme wifi eller wifisone (gjestenett eller «AP-isolasjon» kan blokkere). Har dere internett, bruk «Nettspill» i stedet.');
         usedCode = code;
         if (app.lobby) app.lobby.pending = null;
         stopCam(); close();
         onGuest(conn);
         toast('Spiller koblet til!');
+        // i venterommet: lag neste invitasjon med en gang, så verten slipper å trykke for hver gjest
+        if (app.lobby && app.conns.length + 1 + app.lobby.ai.length < 6) lanHostAdd(added + 1);
       } catch (err) { st.textContent = err.message || String(err); toast(err.message || String(err), 6000); }
       busy = false;
     });
@@ -1787,6 +1806,7 @@ function rulesShort() {
 // Når appen hentes frem igjen (mobilen kan ha stengt forbindelsene i bakgrunnen)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  if (app.mode === 'host' || app.mode === 'client') keepAwake(true); // låsen slippes når appen legges bort
   if (app.mode === 'host' && app.peer?.ensure) app.peer.ensure();
   if (app.mode === 'client' && app.code && !app.replaced) {
     if (app.reconnecting || !app.host) app.kick?.();
