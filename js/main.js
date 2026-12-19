@@ -1941,6 +1941,7 @@ function watchReg(reg) {
   });
 }
 async function checkForUpdate(manual) {
+  if (appUpdater()) return checkApkUpdate(manual);
   if (!swReg) { if (manual) toast('Oppdateringer er ikke tilgjengelige i denne nettleseren.'); return; }
   if (manual && !navigator.onLine) return toast('Du er offline. Koble til internett for å se etter oppdatering.');
   userAsked = manual;
@@ -1965,6 +1966,60 @@ if ('serviceWorker' in navigator && !WF.servedByHost() && !window.Capacitor?.isN
     } catch (e) { /* offline eller ikke støttet */ }
   });
 }
+// Android-appen: nye versjoner publiseres som APK på GitHub. Appen ser etter dem selv,
+// laster ned og åpner Androids installasjon (spill og innstillinger beholdes).
+const appUpdater = () => (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.AppUpdate) || window.__fakeAppUpdate || null;
+const RELEASES_API = 'https://api.github.com/repos/oscarjacobsen/settlers/releases/latest';
+let apkNew = null, apkChecked = 0, apkDismissed = 0, apkBusy = false;
+async function checkApkUpdate(manual) {
+  const P = appUpdater();
+  if (manual && !navigator.onLine) return toast('Du er offline. Koble til internett for å se etter oppdatering.');
+  if (!navigator.onLine || (!manual && Date.now() - apkChecked < 30 * 60 * 1000)) return;
+  apkChecked = Date.now();
+  try {
+    const [me, rel] = await Promise.all([P.info(), fetch(RELEASES_API, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))]);
+    const n = +(/^android-(\d+)$/.exec(rel.tag_name || '') || [])[1] || 0;
+    const asset = (rel.assets || []).find((a) => a.name === 'fjordheim.apk');
+    if (n && asset && n > (me.versionCode || 0)) {
+      apkNew = { n, url: asset.browser_download_url };
+      if (manual || apkDismissed !== n) apkUpdateBanner();
+    } else if (manual) toast(`Du har nyeste versjon av appen (${me.versionName || APP_VERSION}).`);
+  } catch (e) { if (manual) toast('Fikk ikke kontakt med GitHub for å se etter oppdatering.'); }
+}
+function apkUpdateBanner() {
+  document.querySelector('.lost.update')?.remove();
+  const el = document.createElement('div');
+  el.className = 'lost update';
+  const draw = (msg, btn = 'Oppdater nå') => {
+    el.innerHTML = `<div>${msg}</div><button class="primary" data-u="1" ${apkBusy ? 'disabled' : ''}>${btn}</button><button data-u="0">Senere</button>`;
+  };
+  draw(`🎉 En ny versjon av Fjordheim-appen er klar.${app.state && app.mode === 'local' ? ' Spillet ditt er lagret.' : ''}`);
+  el.onclick = async (e) => {
+    const u = e.target.closest('[data-u]')?.dataset.u;
+    if (u === '0') { apkDismissed = apkNew?.n; el.remove(); return; }
+    if (u !== '1' || apkBusy || !apkNew) return;
+    const P = appUpdater();
+    apkBusy = true;
+    draw('Laster ned oppdateringen…', 'Laster ned…');
+    const sub = await P.addListener?.('progress', ({ percent }) => { if (percent >= 0) draw(`Laster ned oppdateringen… ${percent} %`, 'Laster ned…'); });
+    try {
+      await P.install({ url: apkNew.url });
+      apkBusy = false;
+      draw('Trykk «Oppdater» eller «Installer» i vinduet fra Android.', 'Prøv igjen');
+    } catch (err) {
+      apkBusy = false;
+      draw(esc(err?.message || 'Oppdateringen mislyktes.'), err?.code === 'NEEDS_PERMISSION' ? 'Oppdater' : 'Prøv igjen');
+    }
+    sub?.remove?.();
+  };
+  document.body.appendChild(el);
+}
+if (appUpdater()) {
+  window.addEventListener('load', () => setTimeout(() => checkApkUpdate(false), 3000));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkApkUpdate(false); });
+  window.addEventListener('online', () => checkApkUpdate(false));
+}
+
 const params = new URLSearchParams(location.search);
 if (WF.servedByHost()) {
   // åpnet fra vertens spilltjener (wifisone): bli med direkte

@@ -53,3 +53,4 @@ jobs:
           body: |
             Last ned **fjordheim.apk** på Android-mobilen og åpne filen for å installere (tillat installasjon fra nettleseren hvis mobilen spør).
             Appen trengs for å være vert i «Spill uten nett» (fly, hytte). Gjester kan bruke appen eller nettleseren.
+            Har du appen fra før, sier den selv fra om nye versjoner og installerer dem («Oppdater nå»).
