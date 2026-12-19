@@ -275,7 +275,7 @@ function rules() {
   <h3>Utmerkelser</h3><ul><li><b>${W.longest}</b> (2 poeng): minst 5 sammenhengende ${W.path[2]}/skip.</li><li><b>${W.army}</b> (2 poeng): minst 3 spilte ${W.shieldsL}.</li></ul>
   <h3>Utvidelse: Havferd</h3><p>Hjemøya er omgitt av hav og tåke. Bygg skip langs kysten for å nå ukjent farvann. Når en sti eller et skip berører et ukjent felt, snus det. Oppdager du land, får du én ressurs derfra. Skip kobles til skip, ${W.path[2]} til ${W.path[2]}, og overgangen krever ${W.farm[3]}.</p>
   <h3>Utvidelse: Varsler</h3><p>Hver gang terningene kastes trekkes et varselkort:</p><ul>${Object.values(E.EVENTS).map((v) => `<li><b>${v.name}</b>: ${v.text}</li>`).join('')}</ul>
-  <h3>Flerspiller</h3><ul><li><b>Samme enhet:</b> send enheten rundt.</li><li><b>Nettspill:</b> én starter spillet og deler romkoden eller QR-koden. Virker over internett og på samme Wi-Fi.</li><li><b>Spill uten nett (fly):</b> verten bruker Fjordheim-appen for Android og slår på wifisone. Gjestene kobler seg på wifisonen og trykker «Søk etter lokale spill» (eller skanner QR-koden hos verten). Virker for iPhone og Android sammen.</li><li><b>Lokalt nett med QR-koder:</b> verten viser en invitasjonskode (QR), gjesten skanner den og viser en svarkode tilbake. Krever samme Wi-Fi/nettverk.</li></ul>
+  <h3>Flerspiller</h3><ul><li><b>Samme enhet:</b> send enheten rundt.</li><li><b>Nettspill:</b> én starter spillet og deler romkoden eller QR-koden. Virker over internett og på samme Wi-Fi.</li><li><b>Spill uten nett (fly):</b> verten bruker Fjordheim-appen for Android og starter wifisone rett fra appen. Gjestene skanner wifi-koden, og trykker så «Søk etter lokale spill» (eller skanner spillkoden hos verten). Virker for iPhone og Android sammen.</li><li><b>Lokalt nett med QR-koder:</b> verten viser en invitasjonskode (QR), gjesten skanner den og viser en svarkode tilbake. Krever samme Wi-Fi/nettverk.</li></ul>
   </div>`);
   $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) home(); };
 }
@@ -372,7 +372,6 @@ function drawLobby() {
     if (a === 'back') home();
     if (a === 'copy') navigator.clipboard?.writeText(url).then(() => toast('Lenken er kopiert.'));
     if (a === 'addlan') lanHostAdd();
-    if (a === 'wifirefresh') refreshWifiAddr(true);
     if (a === 'start') hostStart();
     const add = e.target.closest('[data-addai]')?.dataset.addai;
     if (add && app.conns.length + 1 + L.ai.length < 6) { L.ai.push(add); drawLobby(); }
@@ -537,10 +536,10 @@ function wifiChoice() {
       <input name="addr" placeholder="192.168.43.1" inputmode="url" autocomplete="off"><button data-a="go">Åpne</button></details>`}
     <button class="big" data-a="lan">📶 Bare nettleser: koble til med QR-koder</button>
     <details><summary>Slik gjør dere</summary><ol>
-      <li>Verten åpner Fjordheim-appen, trykker «Spill uten nett» → «Start spill» og slår på wifisone i innstillingene (mobildata trengs ikke).</li>
-      <li>Gjestene slår på wifi (det er lov i flymodus) og kobler seg på vertens wifisone.</li>
+      <li>Verten åpner Fjordheim-appen, trykker «Spill uten nett» → «Start spill» → «Start wifisone for spillet». Mobildata trengs ikke.</li>
+      <li>Gjestene slår på wifi (det er lov i flymodus) og skanner wifi-koden på vertens skjerm med kameraet.</li>
       <li>Gjestene åpner Fjordheim og trykker «Søk etter lokale spill». Finnes ikke spillet, skann QR-koden på vertens skjerm med kameraet.</li></ol>
-      <p>Tips: Koble dere til wifisonen én gang før reisen, så husker mobilene den. På Android virker søket best i appen.</p></details>
+      <p>Appens wifisone får nytt navn og passord hver gang, så gjestene skanner wifi-koden på nytt. Bruker dere vanlig wifisone i stedet, kan dere koble til én gang før reisen, så husker mobilene den. På Android virker søket best i appen.</p></details>
   </div>`);
   $('#app').onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
@@ -577,7 +576,7 @@ async function wifiSearch() {
   const stop = await WF.search((h) => { if (gen === app.netGen) { found.set(h.ip, h); draw(); } });
   if (gen !== app.netGen) return stop();
   app.stopSearch = stop;
-  setTimeout(() => { if (gen === app.netGen && !found.size && $('#st')) $('#st').textContent = 'Fant ingen spill ennå. Er du koblet til vertens wifisone, og har verten trykket «Start spill»? Søket fortsetter…'; }, 8000);
+  setTimeout(() => { if (gen === app.netGen && !found.size && $('#st')) $('#st').textContent = 'Fant ingen spill ennå. Er du koblet til vertens wifisone (skann wifi-koden på vertens skjerm), og har verten trykket «Start spill»? Søket fortsetter…'; }, 8000);
   $('#app').onclick = (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     const h = e.target.closest('[data-host]')?.dataset.host;
@@ -618,6 +617,8 @@ async function startWifiServer() {
   if (app.lobby) drawLobby();
   clearInterval(app.wifiT);
   app.wifiT = setInterval(() => refreshWifiAddr(false), 5000); // wifisonen slås ofte på etterpå
+  // brukte verten appens wifisone sist, startes den av seg selv
+  if (WF.hostRunning() && WF.hotspotSupported() && localStorage.getItem(HOTSPOT) === '1' && !WF.hotspotNow()) startHotspot();
 }
 
 async function refreshWifiAddr(manual) {
@@ -625,19 +626,82 @@ async function refreshWifiAddr(manual) {
   const ip = WF.bestAddress((await WF.hostInfo()).addresses);
   if (ip !== app.wifiAddr) {
     app.wifiAddr = ip;
-    if (app.lobby && !document.activeElement?.matches('input,select')) drawLobby();
+    redrawWifiHelp();
   } else if (manual) toast(ip ? `Adressen er ${ip}` : 'Fant ingen wifisone ennå.');
 }
 
+// Appens egen wifisone: verten slipper å gå til innstillingene
+const HOTSPOT = 'fjordheim-hotspot';
+async function startHotspot() {
+  if (app.hs?.busy) return;
+  const gen = app.netGen;
+  app.hs = { busy: true };
+  redrawWifiHelp();
+  try {
+    const hs = await WF.startHotspot(() => { app.hs = { err: 'Wifisonen ble slått av. Start den igjen, så får gjestene en ny wifi-kode.' }; redrawWifiHelp(); });
+    if (gen !== app.netGen) return;
+    localStorage.setItem(HOTSPOT, '1');
+    app.hs = null;
+    app.qrStep = 1;
+    if (hs.ip) app.wifiAddr = hs.ip;
+    await refreshWifiAddr(false);
+  } catch (e) {
+    app.hs = { err: e.message || String(e), code: e.code };
+  }
+  if (app.hs?.busy) app.hs = null;
+  redrawWifiHelp();
+}
+function stopHotspotByUser() {
+  localStorage.setItem(HOTSPOT, '0');
+  WF.stopHotspot();
+  app.hs = null;
+  setTimeout(() => refreshWifiAddr(false), 800);
+  redrawWifiHelp();
+}
+function redrawWifiHelp() {
+  document.querySelectorAll('.wifihelp').forEach((el) => { el.outerHTML = wifiHostHelp(el.dataset.menu === '1'); });
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-wh]')?.dataset.wh;
+  if (!a) return;
+  if (a === 'hsstart') startHotspot();
+  if (a === 'hsstop') stopHotspotByUser();
+  if (a === 'step1' || a === 'step2') { app.qrStep = a === 'step1' ? 1 : 2; redrawWifiHelp(); }
+  if (a === 'refresh') refreshWifiAddr(true);
+  if (a.startsWith('set-')) WF.openSettings(a.slice(4));
+});
+
 function wifiHostHelp(inMenu) {
   const ip = app.wifiAddr;
-  return `<div class="wifihelp">${inMenu ? '<h3>Gjester uten nett</h3>' : ''}
-    <ol><li>Slå på <b>wifisone</b> på denne mobilen (Innstillinger → Wifisone). Mobildata trengs ikke.</li>
+  const hs = WF.hotspotNow();
+  const head = `<div class="wifihelp" data-menu="${inMenu ? 1 : 0}">${inMenu ? '<h3>Gjester uten nett</h3>' : ''}`;
+  const foot = '<p class="small muted">Hold appen åpen med skjermen på mens dere spiller. Spillet går gjennom denne mobilen.</p></div>';
+  if (hs) {
+    const step = app.qrStep === 2 ? 2 : 1;
+    return `${head}<p>📡 <b>Wifisonen for spillet er på.</b> Ingen internett eller mobildata trengs.</p>
+      <div class="qrsteps"><button data-wh="step1" class="${step === 1 ? 'primary' : ''}">1. Koble til wifi</button><button data-wh="step2" class="${step === 2 ? 'primary' : ''}">2. Åpne spillet</button></div>
+      ${step === 1 ? `<p class="small">Gjestene skanner koden med kameraet og trykker «Koble til».</p>
+        <div class="qr">${N.qrSvg(WF.wifiQrText(hs))}</div>
+        <p class="small center">Wifi: <b>${esc(hs.ssid)}</b>${hs.password ? ` · Passord: <b>${esc(hs.password)}</b>` : ''}</p>
+        <button data-wh="step2">Neste: åpne spillet →</button>`
+      : `<p class="small">Når gjestene er på wifien: skann denne, eller åpne Fjordheim og trykk «Søk etter lokale spill».</p>
+        ${ip ? `<div class="qr">${N.qrSvg(WF.pageUrl(ip))}</div><p class="roomcode"><b>${esc(ip)}</b></p>` : '<p class="warn">Venter på adressen til wifisonen…</p>'}
+        <button data-wh="step1">← Wifi-koden</button>`}
+      <p><button class="tiny" data-wh="hsstop">Slå av wifisonen</button></p>${foot}`;
+  }
+  const can = WF.hotspotSupported();
+  const busy = app.hs?.busy;
+  const err = app.hs?.err;
+  const fix = { LOCATION_OFF: ['set-location', 'Åpne posisjonsinnstillinger'], PERMISSION_DENIED: ['set-app', 'Åpne appens tillatelser'] }[app.hs?.code] || ['set-hotspot', 'Åpne innstillinger for wifisone'];
+  return `${head}${can ? `<button class="big primary" data-wh="hsstart" ${busy ? 'disabled' : ''}>📡 ${busy ? 'Starter wifisonen…' : 'Start wifisone for spillet'}</button>
+      <p class="small muted">Rett fra appen, uten innstillinger og mobildata. Gjestene kobler seg på med en QR-kode.</p>` : ''}
+    ${err ? `<p class="warn">${esc(err)}</p><button class="tiny" data-wh="${fix[0]}">${fix[1]}</button>` : ''}
+    ${can ? '<h4>Eller med vanlig wifisone eller wifi</h4>' : ''}
+    <ol><li>Slå på <b>wifisone</b> på denne mobilen (Innstillinger → Wifisone)${can ? '' : '. Mobildata trengs ikke'}. <button class="tiny" data-wh="set-hotspot">Åpne innstillinger</button></li>
     <li>De andre kobler seg på wifisonen, åpner Fjordheim og trykker <b>«Søk etter lokale spill»</b>.</li></ol>
     ${ip ? `<p class="small">Eller skann med kameraet, eller skriv inn adressen:</p><div class="qr">${N.qrSvg(WF.pageUrl(ip))}</div><p class="roomcode"><b>${esc(ip)}</b></p>`
-    : '<p class="warn">Fant ingen wifisone ennå. Slå den på, så dukker adressen opp her.</p>'}
-    ${inMenu ? '' : '<button class="tiny" data-a="wifirefresh">Oppdater adressen</button>'}
-    <p class="small muted">Hold appen åpen med skjermen på mens dere spiller. Spillet går gjennom denne mobilen.</p></div>`;
+    : `<p class="${can ? 'small muted' : 'warn'}">Fant ingen wifisone ennå. Slå den på, så dukker adressen opp her.</p>`}
+    ${inMenu ? '' : '<button class="tiny" data-wh="refresh">Oppdater adressen</button>'}${foot}`;
 }
 
 // ================= Lokalt nett (manuell) =================

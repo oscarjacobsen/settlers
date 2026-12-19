@@ -1,6 +1,10 @@
 package no.oscarjacobsen.fjordheim;
 
+import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -8,15 +12,25 @@ import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.net.Uri;
+import android.net.wifi.SoftApConfiguration;
+import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.view.WindowManager;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONObject;
 
@@ -47,8 +61,17 @@ import fi.iki.elonen.NanoWSD;
  * - WebSocket (/ws): meldinger mellom vert og gjester. Spillogikken kjører i JavaScript hos verten.
  * - mDNS: svarer på «fjordheim.local», så iPhone-gjester finner verten uten å vite adressen.
  * - NSD-tjeneste «_fjordheim._tcp» og ruteren (gatewayen) brukes når gjester med appen søker.
+ * - Lokal wifisone (LocalOnlyHotspot): appen kan starte sin egen wifisone uten internett, så verten
+ *   slipper å slå på wifisone i innstillingene. Navn og passord lages av Android og vises som QR-kode.
  */
-@CapacitorPlugin(name = "LocalServer")
+@CapacitorPlugin(
+    name = "LocalServer",
+    permissions = {
+        // Android 13 og nyere: «Enheter i nærheten». Eldre: posisjon (Android krever det for wifisonen).
+        @Permission(alias = "nearby", strings = { "android.permission.NEARBY_WIFI_DEVICES" }),
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION })
+    }
+)
 public class LocalServerPlugin extends Plugin {
     static final int PORT = 8737;
     static final String SERVICE_TYPE = "_fjordheim._tcp.";
@@ -63,6 +86,12 @@ public class LocalServerPlugin extends Plugin {
     private NsdManager.RegistrationListener nsdReg;
     private NsdManager.DiscoveryListener nsdDisc;
     private volatile int searchGen = 0;
+
+    private WifiManager.LocalOnlyHotspotReservation hotspot;
+    private JSObject hotspotInfo;
+    private boolean hotspotStarting = false;
+    /** Nettverkskortet som den lokale wifisonen fikk (f.eks. wlan1 eller ap0). */
+    static volatile String hotspotIface = null;
 
     // =================================================================== vert
     @PluginMethod
@@ -158,7 +187,8 @@ public class LocalServerPlugin extends Plugin {
                     JSObject o = new JSObject();
                     o.put("ip", a.getHostAddress());
                     o.put("iface", n);
-                    o.put("hotspot", n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("softap") || n.equals("wlan1") || a.getHostAddress().endsWith(".1"));
+                    o.put("lohs", n.equals(hotspotIface));
+                    o.put("hotspot", n.equals(hotspotIface) || n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("softap") || n.equals("wlan1") || a.getHostAddress().endsWith(".1"));
                     out.put(o);
                 }
             }
@@ -354,7 +384,181 @@ public class LocalServerPlugin extends Plugin {
     }
 
     @Override
-    protected void handleOnDestroy() { stopAll(); stopNsdDiscovery(); }
+    protected void handleOnDestroy() { stopAll(); stopNsdDiscovery(); closeHotspot(); }
+
+    // =================================================================== lokal wifisone
+    private String hotspotAlias() { return Build.VERSION.SDK_INT >= 33 ? "nearby" : "location"; }
+
+    /** Starter appens egen wifisone (uten internett). Svarer med {ssid, password, security, ip}. */
+    @PluginMethod
+    public void startHotspot(PluginCall call) {
+        if (getPermissionState(hotspotAlias()) != PermissionState.GRANTED) {
+            requestPermissionForAlias(hotspotAlias(), call, "hotspotPermission");
+            return;
+        }
+        doStartHotspot(call);
+    }
+
+    @PermissionCallback
+    private void hotspotPermission(PluginCall call) {
+        if (getPermissionState(hotspotAlias()) == PermissionState.GRANTED) doStartHotspot(call);
+        else call.reject(Build.VERSION.SDK_INT >= 33
+            ? "Appen fikk ikke lov til å finne enheter i nærheten, og det trengs for å lage wifisonen."
+            : "Appen fikk ikke tilgang til posisjon, og Android krever det for å lage wifisonen.", "PERMISSION_DENIED");
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean locationOn() {
+        if (Build.VERSION.SDK_INT >= 33) return true; // trengs ikke med «Enheter i nærheten»
+        try {
+            LocationManager lm = (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= 28) return lm.isLocationEnabled();
+            return Settings.Secure.getInt(getContext().getContentResolver(), Settings.Secure.LOCATION_MODE) != Settings.Secure.LOCATION_MODE_OFF;
+        } catch (Exception e) { return true; }
+    }
+
+    private void doStartHotspot(PluginCall call) {
+        if (hotspot != null && hotspotInfo != null) { call.resolve(hotspotInfo); return; }
+        if (hotspotStarting) { call.reject("Wifisonen starter allerede.", "BUSY"); return; }
+        if (!locationOn()) { call.reject("Slå på posisjon (stedstjenester) for å lage wifisonen. Android krever det på denne mobilen.", "LOCATION_OFF"); return; }
+        final Set<String> before = ipv4Ifaces();
+        final WifiManager wm = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        final boolean[] done = { false };
+        hotspotStarting = true;
+        try {
+            wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
+                @Override
+                public void onStarted(WifiManager.LocalOnlyHotspotReservation r) {
+                    hotspotStarting = false;
+                    hotspot = r;
+                    final JSObject info = describe(r);
+                    new Thread(() -> { // finn adressen på det nye nettverkskortet (tar et øyeblikk)
+                        String ip = null;
+                        for (int i = 0; i < 30 && ip == null && hotspot == r; i++) {
+                            ip = newHotspotAddress(before);
+                            if (ip == null) { try { Thread.sleep(200); } catch (InterruptedException ignored) { } }
+                        }
+                        if (ip != null) info.put("ip", ip);
+                        hotspotInfo = info;
+                        if (!done[0]) { done[0] = true; call.resolve(info); }
+                    }).start();
+                }
+
+                @Override
+                public void onStopped() {
+                    hotspotStarting = false;
+                    hotspot = null; hotspotInfo = null; hotspotIface = null;
+                    notifyListeners("hotspotStopped", new JSObject());
+                }
+
+                @Override
+                public void onFailed(int reason) {
+                    hotspotStarting = false;
+                    hotspot = null; hotspotInfo = null; hotspotIface = null;
+                    if (done[0]) { notifyListeners("hotspotStopped", new JSObject()); return; }
+                    done[0] = true;
+                    if (reason == ERROR_INCOMPATIBLE_MODE) call.reject("Mobilen kan ikke lage spillets wifisone nå. Er vanlig wifisone allerede på, kan dere bruke den i stedet.", "INCOMPATIBLE_MODE");
+                    else if (reason == ERROR_TETHERING_DISALLOWED) call.reject("Wifisone er sperret på denne mobilen (f.eks. av jobbprofil eller operatør).", "DISALLOWED");
+                    else if (reason == ERROR_NO_CHANNEL) call.reject("Fant ingen ledig wifi-kanal. Prøv igjen om litt.", "NO_CHANNEL");
+                    else call.reject("Klarte ikke å starte wifisonen. Prøv igjen, eller slå på vanlig wifisone i innstillingene.", "FAILED");
+                }
+            }, new Handler(Looper.getMainLooper()));
+        } catch (SecurityException e) {
+            hotspotStarting = false;
+            call.reject(locationOn() ? "Appen mangler tillatelse til å lage wifisonen." : "Slå på posisjon (stedstjenester) for å lage wifisonen.", locationOn() ? "PERMISSION_DENIED" : "LOCATION_OFF");
+        } catch (Exception e) {
+            hotspotStarting = false;
+            call.reject("Klarte ikke å starte wifisonen: " + e.getMessage(), "FAILED");
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static JSObject describe(WifiManager.LocalOnlyHotspotReservation r) {
+        String ssid = null, pass = null, sec = "WPA";
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                SoftApConfiguration c = r.getSoftApConfiguration();
+                ssid = c.getSsid();
+                pass = c.getPassphrase();
+                int t = c.getSecurityType();
+                if (t == SoftApConfiguration.SECURITY_TYPE_OPEN) sec = "nopass";
+                else if (t == SoftApConfiguration.SECURITY_TYPE_WPA3_SAE) sec = "SAE";
+            } else {
+                WifiConfiguration c = r.getWifiConfiguration();
+                if (c != null) { ssid = c.SSID; pass = c.preSharedKey; }
+                if (pass == null || pass.isEmpty()) sec = "nopass";
+            }
+        } catch (Exception ignored) { }
+        JSObject o = new JSObject();
+        o.put("ssid", unquote(ssid));
+        o.put("password", unquote(pass));
+        o.put("security", sec);
+        return o;
+    }
+
+    private static String unquote(String s) {
+        if (s == null) return "";
+        return s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"") ? s.substring(1, s.length() - 1) : s;
+    }
+
+    private static Set<String> ipv4Ifaces() {
+        Set<String> out = new HashSet<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp()) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) if (a instanceof Inet4Address) out.add(ni.getName());
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** Adressen på nettverkskortet som kom til da wifisonen startet. */
+    private static String newHotspotAddress(Set<String> before) {
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback() || before.contains(ni.getName())) continue;
+                String n = ni.getName();
+                if (n.startsWith("rmnet") || n.startsWith("dummy") || n.startsWith("tun") || n.startsWith("p2p")) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address) { hotspotIface = n; return a.getHostAddress(); }
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    @PluginMethod
+    public void stopHotspot(PluginCall call) { closeHotspot(); call.resolve(); }
+
+    @PluginMethod
+    public void hotspotInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("running", hotspot != null && hotspotInfo != null);
+        if (hotspotInfo != null) { r.put("ssid", hotspotInfo.getString("ssid")); r.put("password", hotspotInfo.getString("password")); r.put("security", hotspotInfo.getString("security")); }
+        call.resolve(r);
+    }
+
+    private void closeHotspot() {
+        WifiManager.LocalOnlyHotspotReservation r = hotspot;
+        hotspot = null; hotspotInfo = null; hotspotIface = null;
+        if (r != null) { try { r.close(); } catch (Exception ignored) { } }
+    }
+
+    /** Snarvei til innstillinger: «hotspot» (wifisone), «location» (posisjon) eller «app» (appens tillatelser). */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        String what = call.getString("what", "hotspot");
+        Intent i;
+        if ("location".equals(what)) i = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+        else if ("app".equals(what)) i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null));
+        else { i = new Intent(); i.setClassName("com.android.settings", "com.android.settings.TetherSettings"); }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { getActivity().startActivity(i); }
+        catch (ActivityNotFoundException | SecurityException e) {
+            try { getActivity().startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+        }
+        call.resolve();
+    }
 
     // =================================================================== mDNS
     /** Minimal mDNS-svarer: svarer på A-spørsmål om ett navn (f.eks. fjordheim.local) med adressen på riktig nett. */
