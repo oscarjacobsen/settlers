@@ -404,5 +404,9 @@ button, .res, .card, .panel, .modal { touch-action: manipulation; }
 .pchip.hid.neg { background: #7a3a3a; color: #ffd6d0; }
 .wifihelp { text-align: left; }
 .wifihelp ol { padding-left: 1.3em; }
+.wifihelp h4 { margin: 1em 0 .2em; }
+.wifihelp .center { text-align: center; word-break: break-all; }
+.qrsteps { display: flex; gap: 6px; justify-content: center; margin: .4em 0; }
+.qrsteps button { flex: 1; max-width: 180px; }
 .warn { color: #f0b429; font-weight: 600; }
 details.addr input { width: 12em; margin-right: .4em; }

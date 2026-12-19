@@ -50,14 +50,48 @@ export function stopHost() {
   conns.forEach((h) => { h.open = false; });
   P.stop().catch(() => {});
   P.keepAwake?.({ on: false }).catch(() => {});
+  stopHotspot();
 }
 export const hostRunning = () => !!hostState;
 export async function hostInfo() { const P = plugin(); return P ? P.info() : { addresses: [] }; }
 export function setHostName(name) { plugin()?.setName({ name }).catch(() => {}); }
-// Beste adresse å vise gjestene: wifisonen først
+// Beste adresse å vise gjestene: appens egen wifisone, så vanlig wifisone
 export function bestAddress(addresses = []) {
   const list = addresses.filter((a) => !a.ip.startsWith('127.'));
-  return (list.find((a) => a.hotspot) || list.find((a) => /^wlan/.test(a.iface)) || list[0])?.ip || null;
+  return (list.find((a) => a.lohs) || list.find((a) => a.hotspot) || list.find((a) => /^wlan/.test(a.iface)) || list[0])?.ip || null;
+}
+
+// ---------- Appens egen wifisone (Android LocalOnlyHotspot, uten internett) ----------
+// Android lager navn og passord selv (nytt hver gang), så gjestene kobler seg på med en wifi-QR-kode.
+let hotspot = null;
+let hotspotSub = null;
+export const hotspotSupported = () => !!plugin()?.startHotspot;
+export const hotspotNow = () => hotspot;
+export async function startHotspot(onStopped) {
+  const P = plugin();
+  if (!P?.startHotspot) throw Object.assign(new Error('Wifisone fra appen krever den nyeste Fjordheim-appen.'), { code: 'UNSUPPORTED' });
+  if (!hotspotSub) hotspotSub = await P.addListener('hotspotStopped', () => { hotspot = null; hotspotStoppedCb?.(); });
+  hotspotStoppedCb = onStopped;
+  try {
+    hotspot = await P.startHotspot();
+  } catch (e) {
+    throw Object.assign(new Error(e?.message || String(e)), { code: e?.code || 'FAILED' });
+  }
+  return hotspot;
+}
+let hotspotStoppedCb = null;
+export function stopHotspot() {
+  const P = plugin();
+  if (!hotspot) return;
+  hotspot = null;
+  P?.stopHotspot?.().catch(() => {});
+}
+export function openSettings(what) { plugin()?.openSettings?.({ what }).catch(() => {}); }
+// Standard wifi-QR (WIFI:T:WPA;S:navn;P:passord;;), som kameraet på iPhone og Android forstår
+export function wifiQrText({ ssid, password, security } = {}) {
+  const esc = (t) => String(t || '').replace(/([\\;,:"])/g, '\\$1');
+  const t = security === 'nopass' || !password ? 'nopass' : security === 'SAE' ? 'SAE' : 'WPA';
+  return `WIFI:T:${t};S:${esc(ssid)};${t === 'nopass' ? '' : `P:${esc(password)};`};`;
 }
 
 // ---------- Gjest ----------
