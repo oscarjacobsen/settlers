@@ -197,7 +197,7 @@ function optionsHtml(o = {}) {
   <fieldset class="opts"><legend>Utvidelser</legend>
     <label><input type="checkbox" name="sea" ${o.sea ? 'checked' : ''}> <b>Havferd</b> – sjø, skip og ukjente øyer å utforske</label>
     <label><input type="checkbox" name="events" ${o.events ? 'checked' : ''}> <b>Varsler</b> – et hendelseskort hver tur</label>
-    <label>Tempo for AI-spillere: <select name="speed"><option value="fast">Rask</option><option value="normal" selected>Normal</option><option value="slow">Rolig</option><option value="vslow">Svært rolig</option></select></label>
+    <label>Tempo for AI-spillere: <select name="speed">${[['fast', 'Rask'], ['normal', 'Normal'], ['slow', 'Rolig'], ['vslow', 'Svært rolig']].map(([v, l]) => `<option value="${v}" ${(o.speed || 'normal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Brett: <select name="theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${(o.theme || homeTheme()) === k ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label>
     <label>Seierspoeng: <select name="vp">${[8, 10, 12, 14].map((v) => `<option ${v === (o.vp || 0) ? 'selected' : ''} value="${v}">${v}</option>`).join('')}<option value="" ${o.vp ? '' : 'selected'}>Standard (10, 12 med Havferd)</option></select></label>
   </fieldset>`;
@@ -459,6 +459,21 @@ function hostStart() {
   gameScreen();
 }
 
+// Vert: tilbake til venterommet etter et spill, med de samme tilkoblede spillerne (og AI-ene)
+function backToLobby() {
+  const prev = app.state;
+  if (!prev || app.mode !== 'host') return;
+  const o = prev.opts || {};
+  app.conns = app.conns.filter((c) => c.conn && c.conn.open !== false);
+  app.conns.forEach((c) => { c.pid = -1; c.merged = null; });
+  app.lobby = { kind: app.hostKind, code: app.code, ai: prev.players.map((p) => p.ai).filter(Boolean), status: '',
+    opts: { sea: o.sea, events: o.events, theme: o.theme, speed: o.speed, vp: o.vp === (o.sea ? 12 : 10) ? undefined : o.vp } };
+  app.state = null;
+  localStorage.removeItem(HOSTED);
+  app.conns.forEach((c) => c.conn.send({ t: 'lobby' }));
+  drawLobby();
+}
+
 function saveHost() {
   if (app.mode !== 'host' || !app.state) return;
   if (app.state.phase === 'over') { localStorage.removeItem(HOSTED); return; }
@@ -507,6 +522,7 @@ async function rehost(h) {
 function broadcast() {
   for (const c of app.conns) if (c.conn) c.conn.send({ t: 'state', s: app.state });
 }
+app.test = { broadcast: () => broadcast(), refresh: () => refresh() }; // brukes av nettleser-tester
 
 // ================= Spill uten nett: vertens wifisone =================
 // Verten (Android-appen) er spilltjener på sin egen wifisone. Gjester åpner spillet fra verten.
@@ -764,6 +780,7 @@ function connectedToHost(conn) {
     app.lastMsg = Date.now();
     if (app.lastMsg - lastSave > 60000) { lastSave = app.lastMsg; saveJoined(); }
     if (m.t === 'lobby') {
+      app.state = null; // ny runde: neste «state» tegner spillet på nytt
       screen(`<div class="page"><h2>Koblet til!</h2><p>Venter på at verten starter spillet…</p><button data-a="back">Forlat</button></div>`);
       $('#app').onclick = (e) => { if (e.target.closest('[data-a=back]')) { localStorage.removeItem(JOINED); home(); } };
     }
@@ -1382,9 +1399,17 @@ function dialogs(s, v, act, myTurn) {
   if (!key) return;
   if (key === 'over') {
     const w = s.players[s.winner];
-    modal(`<h2>🏆 ${esc(w.name)} vinner!</h2><ul>${s.players.map((p, i) => `<li>${esc(p.name)}: ${E.points(s, i)} poeng</li>`).join('')}</ul><button class="primary" data-a="home">Til hovedmenyen</button>`, (m, close, wrap) => {
+    // flerspiller: samme forbindelser brukes til neste runde, så ingen må skanne QR-koder eller skrive romkode på nytt
+    const again = app.mode === 'host' ? `<button class="primary" data-a="again">🔁 Spill igjen med de samme</button><button data-a="setup">⚙️ Ny runde med endret oppsett</button>`
+      : app.mode === 'client' ? '<p class="muted">Verten kan starte en ny runde. Bli her, så er du med automatisk.</p>' : '';
+    modal(`<h2>🏆 ${esc(w.name)} vinner!</h2><ul>${s.players.map((p, i) => `<li>${esc(p.name)}: ${E.points(s, i)} poeng</li>`).join('')}</ul>${again}<button class="${again ? '' : 'primary'}" data-a="home">Til hovedmenyen</button>`, (m, close, wrap) => {
       wrap.classList.add('auto');
-      m.onclick = (e) => { if (e.target.closest('[data-a=home]')) { localStorage.removeItem(SAVE); localStorage.removeItem(JOINED); localStorage.removeItem(HOSTED); home(); } };
+      m.onclick = (e) => {
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (a === 'again') { backToLobby(); hostStart(); }
+        if (a === 'setup') backToLobby();
+        if (a === 'home') { localStorage.removeItem(SAVE); localStorage.removeItem(JOINED); localStorage.removeItem(HOSTED); home(); }
+      };
     });
   } else if (key.startsWith('discard')) {
     const p = Object.keys(s.discard).map(Number).find((p) => mine(p));
