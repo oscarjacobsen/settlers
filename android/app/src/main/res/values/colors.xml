@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- samme som --bg i css/style.css -->
+    <!-- samme som bakgrunnsfargen (bg) i css/style.css -->
     <color name="fjordheimBars">#0f2333</color>
 </resources>
