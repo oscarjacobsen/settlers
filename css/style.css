@@ -58,6 +58,9 @@ textarea.code { width: 100%; height: 6em; font-family: monospace; font-size: .75
 .pl .nm { flex: 1; font-weight: 600; min-width: 5em; }
 .pl .st { color: var(--muted); font-size: .9em; }
 .badge { font-size: 1.1em; }
+.goal { text-align: center; font-weight: 700; color: #ffe7b0; background: #3b2f12; border: 1px solid var(--accent2); border-radius: 8px; padding: .25em .5em; margin-bottom: .35em; }
+.goal b { color: var(--accent); font-size: 1.15em; }
+.pl .st .of { opacity: .6; font-size: .85em; }
 .status { margin: .6em 0; padding: .6em; background: #0f2638; border-radius: 8px; font-weight: 600; min-height: 2.6em; }
 .dicebar { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }
 .dice { font-size: 2.2em; line-height: 1; }
@@ -352,6 +355,7 @@ select.kind { flex: 0 1 auto; max-width: 48%; margin-left: 0; }
   .panel { border-left: 1px solid #2b4a62; border-top: 0; padding: .3em .45em 1.2em; padding-right: max(.45em, env(safe-area-inset-right)); }
   .boardwrap { min-height: 0; padding-left: env(safe-area-inset-left); }
   .players .pl { font-size: .78em; padding: .05em .3em; }
+  .goal { font-size: .78em; padding: .1em .4em; margin-bottom: .2em; }
   .status { font-size: .8em; padding: .2em .45em; margin: .2em 0; }
   .panel h4 { margin: .25em 0 .1em; font-size: .82em; }
   .hand { gap: .2em; }
