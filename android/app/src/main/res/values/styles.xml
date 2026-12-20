@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- fargen bak statuslinjen, frontkameraet og navigasjonslinjen -->
+        <item name="android:windowBackground">@color/fjordheimBars</item>
     </style>
 
 

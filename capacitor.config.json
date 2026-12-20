@@ -5,5 +5,11 @@
   "android": {
     "backgroundColor": "#173a52",
     "allowMixedContent": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    }
   }
 }

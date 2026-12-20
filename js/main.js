@@ -1339,7 +1339,7 @@ function panelHtml(s, v, act, myTurn, mode) {
     const ncards = p.cards.length + p.fresh.length;
     return `<div class="pl ${i === act ? 'active' : ''}"><span class="dot" style="background:${p.color}"></span>
       <span class="nm">${p.ai ? '🤖 ' : ''}${esc(p.name)}${i === v && app.mode !== 'local' ? ' (deg)' : ''}${pubGains(i)}</span>
-      <span class="st" title="Ærespoeng">⭐${pts}</span><span class="st ${gainOf(i) ? 'gainp' : ''}" title="Ressurskort">🂠${nres}${gainOf(i) ? ` <i class="plus2" ${gainDelay(i)}>+${gainOf(i)}</i>` : ''}</span><span class="st" title="${W.card}">📜${ncards}</span><span class="st" title="${W.shields}">🛡${p.shields}</span>
+      <span class="st" title="${W.vp} (mål: ${s.opts.vp})">⭐${pts}<small class="of">/${s.opts.vp}</small></span><span class="st ${gainOf(i) ? 'gainp' : ''}" title="Ressurskort">🂠${nres}${gainOf(i) ? ` <i class="plus2" ${gainDelay(i)}>+${gainOf(i)}</i>` : ''}</span><span class="st" title="${W.card}">📜${ncards}</span><span class="st" title="${W.shields}">🛡${p.shields}</span>
       ${s.longest.p === i ? '<span class="badge" title="${W.longest}">🛤</span>' : ''}${s.army.p === i ? '<span class="badge" title="${W.army}">⚔</span>' : ''}</div>`;
   }).join('');
   const canAct = myTurn && s.phase === 'main';
@@ -1377,6 +1377,7 @@ function panelHtml(s, v, act, myTurn, mode) {
   const trade = tradeHtml(s, v);
   const showHand = !(app.mode === 'local' && app.hideHand);
   return `
+    <div class="goal" title="Den første som når målpoengene, vinner">🏆 Først til <b>${s.opts.vp}</b> ${W.vp} vinner</div>
     <div class="players">${players}</div>
     ${app.mode === 'host' && app.conns.some((c) => !c.conn) ? `<div class="offline">🔴 Frakoblet: ${app.conns.filter((c) => !c.conn).map((c) => esc(c.name)).join(', ')}${app.hostKind === 'lan' ? ' <button class="tiny" data-a="addlan">Koble til (QR)</button>' : app.hostKind === 'wifi' ? ' – kobler til igjen automatisk når de er på wifisonen din' : ' – kobler til igjen automatisk når de åpner spillet'}</div>` : ''}
     <div class="status">${statusText(s, v, act, myTurn)}</div>
@@ -1404,7 +1405,7 @@ function panelHtml(s, v, act, myTurn, mode) {
     </div>
     ${ev}
     ${showHand ? `<h4>${W.card}</h4><div class="cards">${cardHtml}</div>` : ''}
-    <div class="pieces small muted">Brikker igjen: ${me.left.path} ${W.path[2]}, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} ${W.farm[2]}, ${me.left.town} borger · Mål: ${s.opts.vp} poeng · ${W.card} i bunken: ${s.deck.length}</div>
+    <div class="pieces small muted">Brikker igjen: ${me.left.path} ${W.path[2]}, ${s.opts.sea ? me.left.ship + ' skip, ' : ''}${me.left.farm} ${W.farm[2]}, ${me.left.town} borger · ${W.card} i bunken: ${s.deck.length}</div>
     <h4>Logg</h4><div class="log">${s.log.slice(-40).map((l) => `<div>${esc(l.m)}</div>`).join('')}</div>`;
 }
 
